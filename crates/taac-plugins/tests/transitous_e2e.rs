@@ -52,9 +52,26 @@ fn wasm_path() -> PathBuf {
     if dist.is_file() {
         return dist;
     }
-    workspace_root.join(
+    let release = workspace_root.join(
         "plugins/transitous/target/wasm32-unknown-unknown/release/taac_plugin_transitous.wasm",
-    )
+    );
+    if !release.is_file() {
+        let manifest = workspace_root.join("plugins/transitous/Cargo.toml");
+        let status = std::process::Command::new("cargo")
+            .args([
+                "build",
+                "--manifest-path",
+                manifest.to_str().expect("utf-8 manifest path"),
+                "--target",
+                "wasm32-unknown-unknown",
+                "--release",
+                "--locked",
+            ])
+            .status()
+            .expect("invoke cargo build for transitous plugin");
+        assert!(status.success(), "building transitous.wasm failed");
+    }
+    release
 }
 
 struct MockServer {
