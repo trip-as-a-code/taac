@@ -27,8 +27,8 @@ comment but doesn't tick anything off.
 
 ## Secrets
 
-A site says where its trips' secrets are kept, under `secrets:`, in the order to look them up, and the first source
-that has a value wins:
+A site says where its trips' secrets are kept, under `secrets:`, in the order to look them up, and each person gets a
+value from the first source they can read that has it:
 
 ```yaml
 access: github
@@ -49,6 +49,11 @@ secrets:
 Each source serves the members of its `trips` (every trip, if left out), or only its `owners` among them, and
 `viewers: true` lets in members with `role: viewer` too. On top of that, a value only goes to the people of the plan,
 reservation or idea that names it, so Sam doesn't see the reference for a flight only Alex takes.
+
+Names don't need to be unique across people, because sources are looked up per person. When Alex and Sam each have a
+vault of their own (`owners: [Alex]` and `owners: [Sam]`) and both keep a `PASSPORT` entry, the trip only names
+`{ secret: PASSPORT }` once and each of them sees their own. Distinct names are only needed for values one person
+sees side by side, like the references of two flights, or for everyone's values kept in one shared vault.
 
 - **`server`**: the server holds the values and hands them out once people sign in, so it needs `access: github`.
   Adding someone to a trip is all it takes for them to see its values. It reads them in one of these ways:
