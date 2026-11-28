@@ -1,5 +1,7 @@
 // Offline support: pages are network-first (fresh when online, cached when
-// not); hashed assets are cache-first. API calls and other origins pass through.
+// not); hashed assets are cache-first. API calls and other origins pass
+// through, except a trip's secrets, kept like its pages for when there's no
+// signal (signing out deletes the cache).
 const CACHE = 'taac-v1'
 
 self.addEventListener('install', () => self.skipWaiting())
@@ -43,7 +45,13 @@ self.addEventListener('fetch', (event) => {
   const request = event.request
   const url = new URL(request.url)
   if (request.method !== 'GET' || url.origin !== location.origin) return
-  if (url.pathname.startsWith('/api/') || url.pathname === '/build.json' || url.pathname.startsWith('/login')) return
+  const secrets = /^\/api\/trips\/[^/]+\/secrets$/.test(url.pathname)
+  if (
+    (url.pathname.startsWith('/api/') && !secrets) ||
+    url.pathname === '/build.json' ||
+    url.pathname.startsWith('/login')
+  )
+    return
 
   if (url.pathname.startsWith('/_astro/')) {
     event.respondWith(
