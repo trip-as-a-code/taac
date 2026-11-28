@@ -12,7 +12,8 @@ use jiff::civil::Date;
 
 use crate::model::{
     Base, Blocker, Choice, CurrencyConfig, Group, Idea, Item, ItemKind, Member, PackingCategory,
-    Pass, Place, PlaceRef, SecretSource, SiteFile, SiteKind, SiteMetadata, Source, SourceRepo,
+    Pass, Place, PlaceRef, PluginConfig, SecretSource, SiteFile, SiteKind, SiteMetadata, Source,
+    SourceRepo,
     Spending, Task, TripFile, TripKind, TripMetadata,
 };
 
@@ -26,6 +27,8 @@ pub struct Site {
     /// Where secrets come from, first match winning; `kdbx` paths resolved
     /// against the site file's directory.
     pub secrets: Vec<SecretSource>,
+    /// Extism CLI plugins declared on `site.yaml`, with `path` resolved relative to `site.yaml`.
+    pub plugins: IndexMap<String, PluginConfig>,
     pub trips: Vec<Trip>,
 }
 
@@ -350,11 +353,21 @@ pub fn load_site(files: &Files, site_path: &str) -> (Option<Site>, Vec<Diagnosti
         })
         .collect();
 
+    let plugins = site_file
+        .plugins
+        .into_iter()
+        .map(|(id, mut p)| {
+            p.path = join(site_dir, &p.path);
+            (id, p)
+        })
+        .collect();
+
     let site = Site {
         metadata: site_file.metadata,
         access: site_file.access,
         source: site_file.source,
         secrets,
+        plugins,
         trips,
     };
     (Some(site), diagnostics)
@@ -371,6 +384,7 @@ pub fn load_standalone_trip(files: &Files, path: &str) -> (Option<Site>, Vec<Dia
         access: crate::model::SiteAccess::Public,
         source: None,
         secrets: Vec::new(),
+        plugins: IndexMap::new(),
         trips: vec![trip],
     });
     (site, diagnostics)

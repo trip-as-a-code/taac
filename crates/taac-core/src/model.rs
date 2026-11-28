@@ -1469,6 +1469,10 @@ pub struct SiteFile {
     /// Where confidential values come from, first match winning.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secrets: Vec<SecretSource>,
+    /// Extism WebAssembly plugins used by the CLI (e.g. route providers),
+    /// keyed by plugin name. Ignored by offline builds and the web frontend.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub plugins: IndexMap<String, PluginConfig>,
 }
 
 /// One place secrets are kept: a `KeePass` file only browsers and `taac
@@ -1526,6 +1530,32 @@ pub struct SecretProvider {
     /// the names wanted on stdin, one per line; run once and remembered.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exec: Vec<String>,
+}
+
+/// Configuration for an Extism WebAssembly plugin declared on `site.yaml`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PluginConfig {
+    /// Path to the compiled `.wasm` plugin file, relative to `site.yaml`.
+    pub path: String,
+    /// Disable the plugin without removing its configuration (default: true).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub enabled: bool,
+    /// Hostnames the plugin is permitted to contact in the Extism sandbox.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_hosts: Vec<String>,
+    /// Key-value configuration passed to the plugin (e.g. `baseUrl`, `contact`).
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub config: IndexMap<String, String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_true(v: &bool) -> bool {
+    *v
 }
 
 /// A repository browsable on the web (GitHub, Gitea, Forgejo, GitLab:
