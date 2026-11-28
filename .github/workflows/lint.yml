@@ -69,6 +69,10 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - run: task plugins
+      - run: task plugins:fmt
+      - run: task plugins:lint
+      - run: task plugins:test
       - run: task rust:fmt
       - run: task rust:lint
       - run: task rust:test

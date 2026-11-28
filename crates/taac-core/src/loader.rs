@@ -13,8 +13,7 @@ use jiff::civil::Date;
 use crate::model::{
     Base, Blocker, Choice, CurrencyConfig, Group, Idea, Item, ItemKind, Member, PackingCategory,
     Pass, Place, PlaceRef, PluginConfig, SecretSource, SiteFile, SiteKind, SiteMetadata, Source,
-    SourceRepo,
-    Spending, Task, TripFile, TripKind, TripMetadata,
+    SourceRepo, Spending, Task, TripFile, TripKind, TripMetadata,
 };
 
 pub type Files = BTreeMap<String, String>;
