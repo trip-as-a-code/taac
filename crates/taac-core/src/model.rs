@@ -74,53 +74,6 @@ pub struct TripFile {
     pub spending: Vec<Spending>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub map: Option<MapConfig>,
-    /// Shared `KeePass` (`.kdbx`) vault for this trip's confidential values and attachments.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vault: Option<TripVault>,
-}
-
-/// A trip's shared `KeePass` (`.kdbx`) vault, decrypted strictly in the browser.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TripVault {
-    /// Path to the `.kdbx` file, relative to the trip directory.
-    pub path: String,
-    /// Allow embedding the decryption key in `#k=` share links (default: false).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub share: bool,
-    /// Allow `role: viewer` members to access the shared vault (default: false).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub viewers: bool,
-}
-
-/// A personal or sub-group `KeePass` (`.kdbx`) vault declared on `site.yaml`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PersonalVault {
-    /// Path to the `.kdbx` file, relative to `site.yaml`.
-    pub path: String,
-    /// Single member name (matched case-insensitively against trip members).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub owner: Option<String>,
-    /// Multiple member names who share this vault (e.g. a couple or sub-group).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub owners: Vec<String>,
-    /// Optional explicit GitHub username(s) if not derivable from trip members.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub github: Vec<String>,
-}
-
-impl PersonalVault {
-    /// All declared owner member names (`owner` plus `owners`).
-    #[must_use]
-    pub fn owner_names(&self) -> Vec<&str> {
-        let mut out = Vec::new();
-        if let Some(owner) = self.owner.as_deref() {
-            out.push(owner);
-        }
-        out.extend(self.owners.iter().map(String::as_str));
-        out
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -916,16 +869,13 @@ pub struct Booking {
     pub provider: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    /// Confirmation number / PNR. Never published in plaintext.
+    /// Confirmation number / PNR. Never published.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<Secret>,
-    /// Booking PIN / security code (e.g. Booking.com PIN). Never published in plaintext.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pin: Option<Secret>,
-    /// Extra labeled encrypted codes (e.g. check-in code, door lock, lockbox, Wi-Fi).
+    /// Other codes by what they are: a PIN, the door, the lockbox, the Wi-Fi.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub codes: IndexMap<String, Secret>,
-    /// Encrypted attachments (e.g. PDF boarding passes, vouchers) stored in a `KeePass` vault.
+    /// Files such as boarding passes and vouchers, kept in a `KeePass` vault.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<SecretAttachment>,
 }
@@ -987,16 +937,13 @@ pub struct Reservation {
     pub provider: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    /// Confirmation number / PNR. Never published in plaintext.
+    /// Confirmation number / PNR. Never published.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<Secret>,
-    /// Booking PIN / security code (e.g. Booking.com PIN). Never published in plaintext.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pin: Option<Secret>,
-    /// Extra labeled encrypted codes (e.g. check-in code, door lock, lockbox, Wi-Fi).
+    /// Other codes by what they are: a PIN, the door, the lockbox, the Wi-Fi.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub codes: IndexMap<String, Secret>,
-    /// Encrypted attachments (e.g. PDF boarding passes, vouchers) stored in a `KeePass` vault.
+    /// Files such as boarding passes and vouchers, kept in a `KeePass` vault.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<SecretAttachment>,
     /// What this reservation cost; `who` defaults to the reservation's.
@@ -1014,7 +961,6 @@ impl Reservation {
             provider: self.provider.clone(),
             url: self.url.clone(),
             reference: self.reference.clone(),
-            pin: self.pin.clone(),
             codes: self.codes.clone(),
             attachments: self.attachments.clone(),
         }
@@ -1061,7 +1007,6 @@ pub fn summarize(reservations: &[Reservation]) -> Option<Booking> {
             .and_then(|r| r.url.clone())
             .or_else(|| first.url.clone()),
         reference: reservations.iter().find_map(|r| r.reference.clone()),
-        pin: reservations.iter().find_map(|r| r.pin.clone()),
         codes: reservations
             .iter()
             .flat_map(|r| r.codes.iter().map(|(k, v)| (k.clone(), v.clone())))
@@ -1096,36 +1041,25 @@ impl BookingStatus {
     }
 }
 
-/// A confidential value, resolved by name from a `KeePass` vault, `.env`,
-/// `secrets.yaml` or the environment. Plaintext never reaches published builds.
+/// A confidential value, named here and kept in one of the site's `secrets`
+/// sources, `.env`, `secrets.yaml` or the environment. Published builds only
+/// ever carry its name.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct Secret {
     #[schemars(regex(pattern = r"^[A-Z][A-Z0-9_]*$"))]
     pub secret: String,
-    /// Optional `KeePass` field name inside the entry (defaults to Password / Value).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub field: Option<String>,
-    /// Explicit vault id (e.g. a personal vault from `site.yaml`, or `shared`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vault: Option<String>,
 }
 
-/// Reference to one or all binary attachments stored on a `KeePass` entry.
+/// Files kept under a secret's name in a `KeePass` vault: all of them, or the one named.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct SecretAttachment {
     #[schemars(regex(pattern = r"^[A-Z][A-Z0-9_]*$"))]
     pub secret: String,
-    /// Specific attachment filename inside the `KeePass` entry.
+    /// One file's name; without it, every file kept under the secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub attachment: Option<String>,
-    /// Expose every binary attachment stored on the entry.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub all: bool,
-    /// Explicit vault id (e.g. a personal vault from `site.yaml`, or `shared`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vault: Option<String>,
+    pub file: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -1532,9 +1466,66 @@ pub struct SiteFile {
     /// Where the trip files live, so the site can link each entry to its line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<SourceRepo>,
-    /// Personal `KeePass` (`.kdbx`) vaults, keyed by vault id (e.g. `alex`).
-    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    pub vaults: IndexMap<String, PersonalVault>,
+    /// Where confidential values come from, first match winning.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<SecretSource>,
+}
+
+/// One place secrets are kept: a `KeePass` file only browsers and `taac
+/// secret` open, or values the server holds and shows to signed-in people.
+/// Either way it serves the members of `trips` (all, by default), or only
+/// `owners`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SecretSource {
+    /// Names the source in `taac secret --vault` and in vault links.
+    #[schemars(regex(pattern = r"^[a-z0-9][a-z0-9-]*$"))]
+    pub id: String,
+    /// A `KeePass` 4 file, relative to the site file. Its password never
+    /// reaches the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kdbx: Option<String>,
+    /// Values the server reads at runtime; needs `access: github`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<SecretProvider>,
+    /// Trips it serves, by their `path` in `trips`; empty for all of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trips: Vec<String>,
+    /// Only these people (`name`s, as in `who`), out of those trips' members.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub owners: Vec<String>,
+    /// Members with `role: viewer` get it too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub viewers: bool,
+}
+
+impl SecretSource {
+    /// Serves the trip listed at `path` in the site file.
+    #[must_use]
+    pub fn serves(&self, path: &str) -> bool {
+        self.trips.is_empty() || self.trips.iter().any(|p| p == path)
+    }
+}
+
+/// How the server reads a source's values: exactly one of these.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SecretProvider {
+    /// A `.env`, YAML or JSON file of `NAME: value`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// A directory with one file per secret, named after it: a mounted
+    /// Kubernetes or Docker secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    /// Environment variables starting with this prefix, which is dropped
+    /// from the name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<String>,
+    /// A command printing `NAME: value` lines (YAML, JSON or `.env`), given
+    /// the names wanted on stdin, one per line; run once and remembered.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exec: Vec<String>,
 }
 
 /// A repository browsable on the web (GitHub, Gitea, Forgejo, GitLab:

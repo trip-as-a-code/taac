@@ -35,11 +35,11 @@
         }
       ]
     },
-    "vaults": {
-      "description": "Personal `KeePass` (`.kdbx`) vaults, keyed by vault id (e.g. `alex`).",
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "#/$defs/PersonalVault"
+    "secrets": {
+      "description": "Where confidential values come from, first match winning.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SecretSource"
       }
     }
   },
@@ -153,40 +153,91 @@
         "repo"
       ]
     },
-    "PersonalVault": {
-      "description": "A personal or sub-group `KeePass` (`.kdbx`) vault declared on `site.yaml`.",
+    "SecretSource": {
+      "description": "One place secrets are kept: a `KeePass` file only browsers and `taac\nsecret` open, or values the server holds and shows to signed-in people.\nEither way it serves the members of `trips` (all, by default), or only\n`owners`.",
       "type": "object",
       "properties": {
-        "path": {
-          "description": "Path to the `.kdbx` file, relative to `site.yaml`.",
-          "type": "string"
+        "id": {
+          "description": "Names the source in `taac secret --vault` and in vault links.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
         },
-        "owner": {
-          "description": "Single member name (matched case-insensitively against trip members).",
+        "kdbx": {
+          "description": "A `KeePass` 4 file, relative to the site file. Its password never\nreaches the server.",
           "type": [
             "string",
             "null"
           ]
         },
-        "owners": {
-          "description": "Multiple member names who share this vault (e.g. a couple or sub-group).",
+        "server": {
+          "description": "Values the server reads at runtime; needs `access: github`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretProvider"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trips": {
+          "description": "Trips it serves, by their `path` in `trips`; empty for all of them.",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
-        "github": {
-          "description": "Optional explicit GitHub username(s) if not derivable from trip members.",
+        "owners": {
+          "description": "Only these people (`name`s, as in `who`), out of those trips' members.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "viewers": {
+          "description": "Members with `role: viewer` get it too.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
+    "SecretProvider": {
+      "description": "How the server reads a source's values: exactly one of these.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "A `.env`, YAML or JSON file of `NAME: value`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dir": {
+          "description": "A directory with one file per secret, named after it: a mounted\nKubernetes or Docker secret.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "env": {
+          "description": "Environment variables starting with this prefix, which is dropped\nfrom the name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exec": {
+          "description": "A command printing `NAME: value` lines (YAML, JSON or `.env`), given\nthe names wanted on stdin, one per line; run once and remembered.",
           "type": "array",
           "items": {
             "type": "string"
           }
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "path"
-      ]
+      "additionalProperties": false
     }
   }
 }

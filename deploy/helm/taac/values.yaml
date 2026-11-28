@@ -18,6 +18,12 @@ noindex: false
 # Each key is optional: without the GitHub keys only public sites work; without a database packing is read-only.
 existingSecret: ''
 
+# A Secret with one key per secret, mounted read-only at secrets.mountPath: what a site's
+# `server` secret source reads with `server: { dir: /run/secrets/taac }`.
+secrets:
+  existingSecret: ''
+  mountPath: /run/secrets/taac
+
 database:
   # A CloudNativePG Cluster for this release (needs the CNPG operator); DATABASE_URL then comes from its app secret.
   cnpg:

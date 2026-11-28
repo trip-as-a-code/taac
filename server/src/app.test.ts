@@ -1136,3 +1136,65 @@ describe('place photos', () => {
     expect((await get('../thumb')).status).not.toBe(200)
   })
 })
+
+describe('secrets', () => {
+  const secretManifest = normalise({
+    title: 'Trips',
+    auth: 'github',
+    secrets: [
+      { id: 'first', server: { env: 'A_' }, trips: [], ownerLogins: [], viewers: false },
+      { id: 'second', server: { env: 'B_' }, trips: [], ownerLogins: [], viewers: false },
+    ],
+    trips: {
+      japan: {
+        title: 'Japan',
+        logins: ['alex', 'grandma'],
+        roles: { alex: 'member', grandma: 'viewer' },
+        secrets: { PNR: ['alex', 'grandma'], DOOR: ['alex'], OTHERS: ['grandma'] },
+      },
+    },
+    slugs: ['japan'],
+    locales: ['en'],
+    defaultLocale: 'en',
+  })
+  const reader = (values: Record<string, string>) => ({
+    read: async (names: string[]) => Object.fromEntries(names.flatMap((n) => (values[n] ? [[n, values[n]]] : []))),
+  })
+  const secretHandler = (who: string) =>
+    createHandler(
+      {
+        dist,
+        publicUrl: 'https://trips.example',
+        sessionSecret: 'secret',
+        github: { clientId: 'id', clientSecret: 'shh' },
+        store: memoryStore(),
+        fetcher: github(who),
+        secretReaders: {
+          first: reader({ PNR: 'ABC123' }),
+          second: reader({ PNR: 'stale', DOOR: '4821', OTHERS: 'not yours' }),
+        },
+      },
+      secretManifest,
+    )
+
+  it('hands members what belongs to their plans, the first source to have a value winning', async () => {
+    const handle = secretHandler('Alex')
+    const cookie = await signIn(handle)
+    const response = await handle(
+      new Request('https://trips.example/api/trips/japan/secrets', { headers: { Cookie: cookie } }),
+    )
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ values: { PNR: 'ABC123', DOOR: '4821' } })
+  })
+
+  it('keeps them from viewers, unless a source says so, and from anyone signed out', async () => {
+    const handle = secretHandler('Grandma')
+    const cookie = await signIn(handle)
+    const viewer = await handle(
+      new Request('https://trips.example/api/trips/japan/secrets', { headers: { Cookie: cookie } }),
+    )
+    expect(await viewer.json()).toEqual({ values: {} })
+    const anonymous = await handle(new Request('https://trips.example/api/trips/japan/secrets'))
+    expect(anonymous.status).toBe(401)
+  })
+})

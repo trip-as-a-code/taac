@@ -121,17 +121,6 @@
           "type": "null"
         }
       ]
-    },
-    "vault": {
-      "description": "Shared `KeePass` (`.kdbx`) vault for this trip's confidential values and attachments.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/TripVault"
-        },
-        {
-          "type": "null"
-        }
-      ]
     }
   },
   "additionalProperties": false,
@@ -731,18 +720,7 @@
           ]
         },
         "reference": {
-          "description": "Confirmation number / PNR. Never published in plaintext.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Secret"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "pin": {
-          "description": "Booking PIN / security code (e.g. Booking.com PIN). Never published in plaintext.",
+          "description": "Confirmation number / PNR. Never published.",
           "anyOf": [
             {
               "$ref": "#/$defs/Secret"
@@ -753,14 +731,14 @@
           ]
         },
         "codes": {
-          "description": "Extra labeled encrypted codes (e.g. check-in code, door lock, lockbox, Wi-Fi).",
+          "description": "Other codes by what they are: a PIN, the door, the lockbox, the Wi-Fi.",
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/Secret"
           }
         },
         "attachments": {
-          "description": "Encrypted attachments (e.g. PDF boarding passes, vouchers) stored in a `KeePass` vault.",
+          "description": "Files such as boarding passes and vouchers, kept in a `KeePass` vault.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/SecretAttachment"
@@ -820,26 +798,12 @@
       ]
     },
     "Secret": {
-      "description": "A confidential value, resolved by name from a `KeePass` vault, `.env`,\n`secrets.yaml` or the environment. Plaintext never reaches published builds.",
+      "description": "A confidential value, named here and kept in one of the site's `secrets`\nsources, `.env`, `secrets.yaml` or the environment. Published builds only\never carry its name.",
       "type": "object",
       "properties": {
         "secret": {
           "type": "string",
           "pattern": "^[A-Z][A-Z0-9_]*$"
-        },
-        "field": {
-          "description": "Optional `KeePass` field name inside the entry (defaults to Password / Value).",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "vault": {
-          "description": "Explicit vault id (e.g. a personal vault from `site.yaml`, or `shared`).",
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "additionalProperties": false,
@@ -848,26 +812,15 @@
       ]
     },
     "SecretAttachment": {
-      "description": "Reference to one or all binary attachments stored on a `KeePass` entry.",
+      "description": "Files kept under a secret's name in a `KeePass` vault: all of them, or the one named.",
       "type": "object",
       "properties": {
         "secret": {
           "type": "string",
           "pattern": "^[A-Z][A-Z0-9_]*$"
         },
-        "attachment": {
-          "description": "Specific attachment filename inside the `KeePass` entry.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "all": {
-          "description": "Expose every binary attachment stored on the entry.",
-          "type": "boolean"
-        },
-        "vault": {
-          "description": "Explicit vault id (e.g. a personal vault from `site.yaml`, or `shared`).",
+        "file": {
+          "description": "One file's name; without it, every file kept under the secret.",
           "type": [
             "string",
             "null"
@@ -939,18 +892,7 @@
           ]
         },
         "reference": {
-          "description": "Confirmation number / PNR. Never published in plaintext.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Secret"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "pin": {
-          "description": "Booking PIN / security code (e.g. Booking.com PIN). Never published in plaintext.",
+          "description": "Confirmation number / PNR. Never published.",
           "anyOf": [
             {
               "$ref": "#/$defs/Secret"
@@ -961,14 +903,14 @@
           ]
         },
         "codes": {
-          "description": "Extra labeled encrypted codes (e.g. check-in code, door lock, lockbox, Wi-Fi).",
+          "description": "Other codes by what they are: a PIN, the door, the lockbox, the Wi-Fi.",
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/Secret"
           }
         },
         "attachments": {
-          "description": "Encrypted attachments (e.g. PDF boarding passes, vouchers) stored in a `KeePass` vault.",
+          "description": "Files such as boarding passes and vouchers, kept in a `KeePass` vault.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/SecretAttachment"
@@ -1950,28 +1892,6 @@
       "required": [
         "name",
         "file"
-      ]
-    },
-    "TripVault": {
-      "description": "A trip's shared `KeePass` (`.kdbx`) vault, decrypted strictly in the browser.",
-      "type": "object",
-      "properties": {
-        "path": {
-          "description": "Path to the `.kdbx` file, relative to the trip directory.",
-          "type": "string"
-        },
-        "share": {
-          "description": "Allow embedding the decryption key in `#k=` share links (default: false).",
-          "type": "boolean"
-        },
-        "viewers": {
-          "description": "Allow `role: viewer` members to access the shared vault (default: false).",
-          "type": "boolean"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "path"
       ]
     }
   }
