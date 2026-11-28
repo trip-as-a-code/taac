@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -61,16 +61,39 @@ function load(): { site: SiteExport; paths: string[] } {
   return { site: result.export, paths: result.paths }
 }
 
+/** Where the site serves each KeePass secret source (`/secrets/<id>.kdbx`), and the file on disk. */
+function vaultFiles(site: SiteExport): Map<string, string> {
+  const base = dirname(sitePath())
+  return new Map(
+    (site.site.secrets ?? []).flatMap((s) => (s.kdbx ? [[s.kdbx.url, resolve(base, s.kdbx.path)] as const] : [])),
+  )
+}
+
+/** The site as pages get it: how the server reads its secrets stays with the server. */
+function forPages(site: SiteExport): SiteExport {
+  const secrets = site.site.secrets?.map(({ server, ...source }) => (server ? { ...source, server: {} } : source))
+  return secrets ? { ...site, site: { ...site.site, secrets } } : site
+}
+
 /** The data each page imports, as a virtual module so dev reloads it on change. */
 function dataPlugin(onLoad: (site: SiteExport) => void): Plugin {
   let server: ViteDevServer | undefined
   let rates: Promise<Rates | null> | undefined
   let changes: ReturnType<typeof tripChanges> | undefined
   let watched = new Set<string>()
+  let vaults = new Map<string, string>()
   return {
     name: 'taac-data',
     configureServer(s) {
       server = s
+      s.middlewares.use((req, res, next) => {
+        const pathname = req.url?.split('?')[0]
+        const file = pathname ? vaults.get(pathname) : undefined
+        if (!file || !existsSync(file)) return next()
+        res.setHeader('Content-Type', 'application/octet-stream')
+        res.setHeader('Cache-Control', 'no-store')
+        res.end(readFileSync(file))
+      })
       const reload = (file: string) => {
         if (!watched.has(resolve(file))) return
         const mod = s.moduleGraph.getModuleById(RESOLVED)
@@ -103,10 +126,11 @@ function dataPlugin(onLoad: (site: SiteExport) => void): Plugin {
       }
       if (id !== RESOLVED) return
       const { site, paths } = load()
-      watched = new Set(paths.map((p) => resolve(p)))
+      vaults = vaultFiles(site)
+      watched = new Set([...paths.map((p) => resolve(p)), ...vaults.values()])
       server?.watcher.add([...watched, dirname(sitePath())])
       onLoad(site)
-      return `export default ${JSON.stringify(site)}`
+      return `export default ${JSON.stringify(forPages(site))}`
     },
   }
 }
@@ -130,6 +154,14 @@ export function taac(): AstroIntegration {
           // The login page localizes the site title itself.
           title: site.site.title,
           auth: site.site.access === 'github' ? 'github' : null,
+          secrets: (site.site.secrets ?? []).map((s) => ({
+            id: s.id,
+            kdbx: Boolean(s.kdbx),
+            ...(s.server ? { server: s.server } : {}),
+            trips: s.trips,
+            ownerLogins: s.ownerLogins,
+            viewers: s.viewers,
+          })),
           trips: Object.fromEntries(
             site.trips.map((t) => [
               t.slug,
@@ -139,6 +171,13 @@ export function taac(): AstroIntegration {
                 logins: t.logins,
                 roles: Object.fromEntries(
                   t.members.flatMap((m) => (m.github ? [[m.github.toLowerCase(), m.role]] : [])),
+                ),
+                // Each secret's people, by username: the server hands it to them only.
+                secrets: Object.fromEntries(
+                  Object.entries(t.secrets ?? {}).map(([name, ids]) => [
+                    name,
+                    ids.flatMap((id) => t.members.find((m) => m.id === id)?.github?.toLowerCase() ?? []),
+                  ]),
                 ),
               },
             ]),
@@ -151,6 +190,16 @@ export function taac(): AstroIntegration {
         const out = fileURLToPath(new URL('_taac/access.json', dir))
         mkdirSync(dirname(out), { recursive: true })
         writeFileSync(out, JSON.stringify(access, null, 2))
+        // KeePass files, still encrypted, served to the people they're for.
+        for (const [urlPath, src] of vaultFiles(site)) {
+          if (!existsSync(src)) {
+            logger.warn(`[taac] secret source file not found: ${src}`)
+            continue
+          }
+          const dest = fileURLToPath(new URL(urlPath.replace(/^\//, ''), dir))
+          mkdirSync(dirname(dest), { recursive: true })
+          copyFileSync(src, dest)
+        }
         // Places' photos for the server to fetch and serve (lib/photos).
         writeFileSync(fileURLToPath(new URL('_taac/photos.json', dir)), JSON.stringify(photoIndex(site.trips), null, 2))
         const warnings = [...site.diagnostics, ...site.trips.flatMap((t) => t.diagnostics)]

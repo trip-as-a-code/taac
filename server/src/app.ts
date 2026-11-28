@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import {
   calendarSlug,
   decide,
+  decideVault,
   isProtected,
   localeRoot,
   localizedText,
@@ -19,6 +20,7 @@ import {
   mayTick,
   roleOf,
   sanitizeNext,
+  serverSecretsFor,
   splitLocale,
   tripOf,
   visibleTrips,
@@ -44,6 +46,7 @@ import {
 import { avatarLogin, avatarSource, mayShowAvatar } from './avatars'
 import { photoRoute, photoSource, type PhotoEntry, type PhotoSize } from './photos'
 import { parseSubscription, type PushMessage, type PushSender } from './push'
+import { readerFor, secretsRoute, type SecretReader } from './secrets'
 import {
   changeEvents,
   deadlineEvents,
@@ -117,6 +120,8 @@ export interface Config {
   push?: { publicKey: string; send: PushSender }
   fetcher?: typeof fetch
   now?: () => number
+  /** Readers for `server` secret sources by id, in place of what the manifest says (tests). */
+  secretReaders?: Record<string, SecretReader>
 }
 
 const nowSec = (config: Config): number => Math.floor((config.now?.() ?? Date.now()) / 1000)
@@ -811,6 +816,35 @@ export function createHandler(config: Config, manifest: AccessManifest): Handler
     return text('Method not allowed\n', 405)
   }
 
+  // Every secret name the site uses, for commands that answer for all of them at once.
+  const everyName = [...new Set(Object.values(manifest.trips).flatMap((t) => Object.keys(t.secrets)))]
+  const readers = new Map(
+    manifest.secrets.flatMap((s) => {
+      const reader = config.secretReaders?.[s.id] ?? (s.server ? readerFor(s.server, everyName) : null)
+      return reader ? [[s.id, reader] as const] : []
+    }),
+  )
+
+  /** `GET /api/trips/<slug>/secrets`: what the server holds for you on the trip, the first source to have a value winning. */
+  async function secrets(request: Request, slug: string): Promise<Response> {
+    if (request.method !== 'GET') return text('Method not allowed\n', 405)
+    if (!manifest.slugs.includes(slug)) return text('Not found\n', 404)
+    const login = await loginOf(request)
+    if (!login) return text('Unauthorized\n', 401)
+    const values: Record<string, string> = {}
+    for (const { source, names } of serverSecretsFor(slug, login, manifest)) {
+      const reader = readers.get(source.id)
+      const wanted = names.filter((n) => !(n in values))
+      if (!reader || wanted.length === 0) continue
+      try {
+        Object.assign(values, { ...(await reader.read(wanted)), ...values })
+      } catch (error) {
+        console.error(`taac: secret source ${source.id}: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    return json({ values })
+  }
+
   /** Unlocks the calendar feed for subscribers, who cannot sign in. */
   async function calendarKeyValid(path: string, url: URL): Promise<boolean> {
     const slug = calendarSlug(path)
@@ -901,6 +935,8 @@ export function createHandler(config: Config, manifest: AccessManifest): Handler
     if (commentsApi) return plain(await discussions(request, commentsApi))
     const linkApi = linksRoute(path)
     if (linkApi) return plain(await links(request, linkApi.slug, linkApi.id))
+    const secretsApi = secretsRoute(path)
+    if (secretsApi) return plain(await secrets(request, secretsApi))
     const pictureOfPlace = photoRoute(path)
     if (pictureOfPlace) return plain(await photo(request, pictureOfPlace.id, pictureOfPlace.size))
     const pictured = avatarLogin(path)
@@ -926,9 +962,10 @@ export function createHandler(config: Config, manifest: AccessManifest): Handler
     }
 
     const login = await loginOf(request)
-    let decision = decide(path, login, manifest)
-    if (decision !== 'open' && (await calendarKeyValid(path, url))) decision = 'open'
-    if (decision !== 'open') {
+    const vaultDecision = decideVault(path, login, manifest)
+    let decision = vaultDecision ?? decide(path, login, manifest)
+    if (vaultDecision === null && decision !== 'open' && (await calendarKeyValid(path, url))) decision = 'open'
+    if (vaultDecision === null && decision !== 'open') {
       // A link opens its own trip and what its pages load, never another trip
       // or the list of them: the home page sends it to its trip.
       const link = await linkOf(request)

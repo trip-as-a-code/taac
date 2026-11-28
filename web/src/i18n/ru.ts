@@ -561,6 +561,25 @@ export const ru: Messages = {
 
   'filter.area': '{name} и окрестности',
 
+  'vault.button': 'Хранилища',
+  'vault.title': 'Хранилища',
+  'vault.lead': 'Открываются в этом браузере: пароль и содержимое не попадают на сервер.',
+  'vault.select': 'Хранилище',
+  'vault.of': 'Хранилище: {names}',
+  'vault.trip': 'Хранилище поездки',
+  'vault.shared': 'Общее хранилище',
+  'vault.password': 'Пароль',
+  'vault.remember': 'Запомнить на этом устройстве',
+  'vault.rememberHint': 'Хранится в браузере в зашифрованном виде, пока вы не закроете хранилища или не выйдете.',
+  'vault.unlock': 'Открыть',
+  'vault.lock': 'Закрыть и забыть',
+  'vault.locked': 'закрыто',
+  'vault.open': 'открыто',
+  'vault.wrongPassword': 'Этот пароль не подходит.',
+  'secret.files': 'Файлы',
+  'secret.copy': 'Скопировать',
+  'secret.lockedHint': 'В хранилище: откройте, чтобы увидеть',
+
   'a11y.skip': 'Перейти к содержимому',
   'a11y.openMenu': 'Открыть меню',
 }

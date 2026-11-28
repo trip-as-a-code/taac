@@ -540,6 +540,25 @@ export const en = {
 
   'filter.area': '{name} and around',
 
+  'vault.button': 'Vaults',
+  'vault.title': 'Vaults',
+  'vault.lead': 'Opened in this browser: your password and what’s inside never reach the server.',
+  'vault.select': 'Vault',
+  'vault.of': '{names}’s vault',
+  'vault.trip': 'This trip’s vault',
+  'vault.shared': 'Shared vault',
+  'vault.password': 'Password',
+  'vault.remember': 'Remember on this device',
+  'vault.rememberHint': 'Kept encrypted in this browser until you lock or sign out.',
+  'vault.unlock': 'Open',
+  'vault.lock': 'Lock and forget',
+  'vault.locked': 'locked',
+  'vault.open': 'open',
+  'vault.wrongPassword': 'That password doesn’t open it.',
+  'secret.files': 'Files',
+  'secret.copy': 'Copy',
+  'secret.lockedHint': 'In a vault: open it to see',
+
   'a11y.skip': 'Skip to content',
   'a11y.openMenu': 'Open menu',
 }

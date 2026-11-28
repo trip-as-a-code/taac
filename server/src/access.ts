@@ -10,6 +10,28 @@ import { join } from 'node:path'
 /** One string for every language, or one per language. */
 export type Text = string | Record<string, string>
 
+/** How the server reads a source's values: exactly one of these. */
+export interface SecretProvider {
+  file?: string
+  dir?: string
+  env?: string
+  exec?: string[]
+}
+
+/** One of the site's secret sources, as the server sees it. */
+export interface SecretSourceAccess {
+  id: string
+  /** A KeePass file the site serves to the people it's for. */
+  kdbx: boolean
+  /** Values the server reads and shows to the people they're for. */
+  server?: SecretProvider
+  /** Slugs it serves; empty for every trip. */
+  trips: string[]
+  /** Only these usernames; empty for every member. */
+  ownerLogins: string[]
+  viewers: boolean
+}
+
 export interface TripAccess {
   title: string
   /** Open to everyone, signed in or not. */
@@ -18,6 +40,8 @@ export interface TripAccess {
   logins: string[]
   /** Each of those usernames' role: what they may do beyond looking. */
   roles: Record<string, Role>
+  /** Each secret the trip names, with the usernames of the people it belongs to. */
+  secrets: Record<string, string[]>
 }
 
 /** `member`: everything; `viewer`: looks and comments. */
@@ -27,6 +51,8 @@ export interface AccessManifest {
   title: Text
   /** `github`: signing in is required for everything not public. */
   auth: 'github' | null
+  /** Where secrets come from, first match winning. */
+  secrets: SecretSourceAccess[]
   trips: Record<string, TripAccess>
   /** Every trip on the site. */
   slugs: string[]
@@ -37,6 +63,7 @@ export interface AccessManifest {
 export const EMPTY_MANIFEST: AccessManifest = {
   title: 'taac',
   auth: null,
+  secrets: [],
   trips: {},
   slugs: [],
   locales: ['en'],
@@ -64,16 +91,41 @@ export function normalise(raw: unknown): AccessManifest {
       public: trip?.public === true,
       logins: usernames(trip?.logins),
       roles: roles(trip?.roles),
+      secrets: secretUses(trip?.secrets),
     }
   }
   return {
     title: isText(value.title) ? value.title : EMPTY_MANIFEST.title,
     auth: value.auth === 'github' ? 'github' : null,
+    secrets: Array.isArray(value.secrets) ? value.secrets.flatMap(secretSource) : [],
     trips,
     slugs: Array.isArray(value.slugs) ? value.slugs.filter((s): s is string => typeof s === 'string') : [],
     locales,
     defaultLocale: typeof value.defaultLocale === 'string' ? value.defaultLocale : (locales[0] ?? 'en'),
   }
+}
+
+function secretUses(value: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {}
+  if (value && typeof value === 'object')
+    for (const [name, logins] of Object.entries(value)) out[name] = usernames(logins)
+  return out
+}
+
+function secretSource(value: unknown): SecretSourceAccess[] {
+  const s = (value ?? {}) as Partial<SecretSourceAccess>
+  if (typeof s.id !== 'string') return []
+  const server = s.server && typeof s.server === 'object' ? s.server : undefined
+  return [
+    {
+      id: s.id,
+      kdbx: s.kdbx === true,
+      ...(server ? { server } : {}),
+      trips: Array.isArray(s.trips) ? s.trips.filter((t): t is string => typeof t === 'string') : [],
+      ownerLogins: usernames(s.ownerLogins),
+      viewers: s.viewers === true,
+    },
+  ]
 }
 
 function roles(value: unknown): Record<string, Role> {
@@ -199,4 +251,50 @@ export function localeRoot(locale: string | null, manifest: AccessManifest): str
 export function calendarSlug(path: string): string | null {
   const match = /^\/trips\/([^/]+)\/calendar(?:-[^/]+)?\.ics$/.exec(path)
   return match?.[1] ? decodeURIComponent(match[1]) : null
+}
+
+/**
+ * Whether `login` gets what `source` keeps for trip `slug`: the source serves
+ * the trip, `login` is one of its members (a viewer only when the source says
+ * so), and one of its owners when it has any.
+ */
+export function mayRead(source: SecretSourceAccess, slug: string, login: string | null, manifest: AccessManifest) {
+  if (source.trips.length > 0 && !source.trips.includes(slug)) return false
+  const role = roleOf(slug, login, manifest)
+  if (!role || (role === 'viewer' && !source.viewers)) return false
+  return source.ownerLogins.length === 0 || source.ownerLogins.includes(login!)
+}
+
+/**
+ * `/secrets/<id>.kdbx`: a KeePass file, encrypted but still only for the
+ * people it serves on some trip, and never through a link. `null` for any
+ * other path.
+ */
+export function decideVault(path: string, login: string | null, manifest: AccessManifest): Decision | null {
+  const match = /^\/secrets\/([^/]+)\.kdbx$/.exec(splitLocale(path, manifest).rest)
+  if (!match?.[1]) return null
+  const source = manifest.secrets.find((s) => s.kdbx && s.id === decodeURIComponent(match[1]!))
+  if (!source) return 'forbidden'
+  if (manifest.auth === null) return 'open'
+  if (!login) return 'sign-in'
+  return manifest.slugs.some((slug) => mayRead(source, slug, login, manifest)) ? 'open' : 'forbidden'
+}
+
+/**
+ * The secrets of trip `slug` the server holds for `login`, by source in
+ * order: the names that belong to a plan, reservation or idea of theirs.
+ */
+export function serverSecretsFor(
+  slug: string,
+  login: string | null,
+  manifest: AccessManifest,
+): { source: SecretSourceAccess; names: string[] }[] {
+  const trip = manifest.trips[slug]
+  if (!trip || !login) return []
+  const names = Object.entries(trip.secrets)
+    .filter(([, logins]) => logins.includes(login))
+    .map(([name]) => name)
+  return manifest.secrets
+    .filter((s) => s.server && mayRead(s, slug, login, manifest))
+    .map((source) => ({ source, names }))
 }

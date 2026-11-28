@@ -25,6 +25,7 @@ pub fn validate_site(site: &Site) -> Vec<Diagnostic> {
             ));
         }
         out.extend(validate_trip(trip));
+        out.extend(validate_attachments(site, trip));
         // Signing in with GitHub is how a member gets to their own trip.
         if site.access == crate::model::SiteAccess::Github {
             for member in trip.members.iter().filter(|m| m.github.is_none()) {
@@ -41,6 +42,7 @@ pub fn validate_site(site: &Site) -> Vec<Diagnostic> {
             }
         }
     }
+    out.extend(validate_secret_sources(site));
     out
 }
 
@@ -66,6 +68,95 @@ pub fn validate_trip(trip: &Trip) -> Vec<Diagnostic> {
     v.packing();
     v.spending();
     v.out
+}
+
+/// Each source is one thing, named once, and points at trips and people
+/// that exist; server-held values need people to sign in.
+fn validate_secret_sources(site: &Site) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    let mut ids = HashSet::new();
+    for source in &site.secrets {
+        let error = |message: String| Diagnostic::error("secrets.source", message);
+        if !ids.insert(source.id.as_str()) {
+            out.push(error(format!(
+                "two secret sources are called `{}`",
+                source.id
+            )));
+        }
+        match (&source.kdbx, &source.server) {
+            (Some(_), Some(_)) | (None, None) => out.push(error(format!(
+                "secret source `{}` needs exactly one of `kdbx` and `server`",
+                source.id
+            ))),
+            (None, Some(provider)) => {
+                let ways = usize::from(provider.file.is_some())
+                    + usize::from(provider.dir.is_some())
+                    + usize::from(provider.env.is_some())
+                    + usize::from(!provider.exec.is_empty());
+                if ways != 1 {
+                    out.push(error(format!(
+                        "secret source `{}` reads its values one way: `file`, `dir`, `env` or `exec`",
+                        source.id
+                    )));
+                }
+                if site.access != crate::model::SiteAccess::Github {
+                    out.push(Diagnostic::error(
+                        "secrets.server",
+                        format!(
+                            "secret source `{}` is held by the server, which only shows it to people signed in: set `access: github`",
+                            source.id
+                        ),
+                    ));
+                }
+            }
+            (Some(_), None) => {}
+        }
+        for path in &source.trips {
+            if !site.trips.iter().any(|t| &t.listed == path) {
+                out.push(error(format!(
+                    "secret source `{}` serves `{path}`, which isn't a `path` in `trips`",
+                    source.id
+                )));
+            }
+        }
+        for owner in &source.owners {
+            let known = site
+                .trips
+                .iter()
+                .filter(|t| source.serves(&t.listed))
+                .flat_map(|t| &t.members)
+                .any(|m| m.name.eq_ignore_ascii_case(owner));
+            if !known {
+                out.push(error(format!(
+                    "secret source `{}` belongs to `{owner}`, who isn't a member of a trip it serves",
+                    source.id
+                )));
+            }
+        }
+    }
+    out
+}
+
+/// Files only come out of a `KeePass` vault.
+fn validate_attachments(site: &Site, trip: &Trip) -> Vec<Diagnostic> {
+    if site.sources_for(trip).any(|s| s.kdbx.is_some()) {
+        return Vec::new();
+    }
+    crate::secrets::collect_secret_refs(trip)
+        .into_iter()
+        .filter(|r| matches!(r.kind, crate::secrets::SecretUsageKind::Files(_)))
+        .map(|r| {
+            Diagnostic::warning(
+                "secrets.attachment",
+                format!(
+                    "`{}` is a file, and files are only kept in a `kdbx` secret source, which this trip has none of",
+                    r.secret
+                ),
+            )
+            .in_trip(&trip.slug)
+            .at_item(&r.item_title)
+        })
+        .collect()
 }
 
 /// A night `member` would sleep in both lodgings.
@@ -1731,7 +1822,7 @@ impl Validator<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::loader::{Files, load_standalone_trip};
+    use crate::loader::{Files, load_site, load_standalone_trip};
 
     use super::*;
 
@@ -2292,7 +2383,7 @@ ideas:
             let files: Files = [("trip.yaml".to_owned(), trip(status))].into();
             let (site, diagnostics) = load_standalone_trip(&files, "trip.yaml");
             assert!(diagnostics.is_empty(), "{diagnostics:?}");
-            crate::export::export_trip(&site.unwrap().trips[0], vec![]).choices[0]
+            crate::export::export_trip(&site.unwrap().trips[0], vec![], false).choices[0]
                 .settled_by
                 .len()
         };
@@ -2479,5 +2570,71 @@ itinerary:
         let set = check(trip(", home: home city"));
         assert!(!codes(&set).contains(&"trip.home"), "{set:?}");
         assert!(codes(&check(trip(", home: nowhere"))).contains(&"home.place"));
+    }
+
+    fn site_with(secrets: &str, access: &str) -> Vec<Diagnostic> {
+        let site = format!(
+            "apiVersion: taac/v1alpha4
+kind: Site
+metadata: {{ title: S }}
+access: {access}
+trips: [{{ path: trip.yaml }}]
+secrets:
+{secrets}"
+        );
+        let trip = "apiVersion: taac/v1alpha4
+kind: Trip
+metadata: { title: T, timezone: Asia/Tokyo }
+currency: { base: EUR }
+members: [{ name: A, github: a }, { name: B, github: b }]
+spending: [{ who: [everyone], amount: 0, currency: EUR }]
+itinerary:
+  - { title: x, kind: activity, start: 2027-01-01T10:00:00+09:00, end: 2027-01-01T11:00:00+09:00,
+      who: [everyone], costs: [{ amount: 10, currency: EUR }],
+      booking: { status: booked, attachments: [{ secret: PASS }] } }
+";
+        let files: Files = [
+            ("site.yaml".to_owned(), site),
+            ("trip.yaml".to_owned(), trip.to_owned()),
+        ]
+        .into();
+        let (site, diagnostics) = load_site(&files, "site.yaml");
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        validate_site(&site.unwrap())
+    }
+
+    #[test]
+    fn secret_sources_point_at_real_trips_and_people() {
+        let clean = site_with(
+            "  - { id: duo, kdbx: vaults/duo.kdbx, owners: [a, B], trips: [trip.yaml] }
+  - { id: server, server: { dir: /run/secrets/taac } }",
+            "github",
+        );
+        assert!(clean.is_empty(), "{clean:?}");
+
+        let broken = site_with(
+            "  - { id: duo, kdbx: duo.kdbx, server: { env: X_ }, owners: [nobody], trips: [elsewhere.yaml] }
+  - { id: duo, server: { env: X_, dir: /run } }",
+            "public",
+        );
+        assert_eq!(
+            codes(&broken),
+            [
+                // The one vault serves another trip, so this one has nowhere for files.
+                "secrets.attachment",
+                "secrets.source",
+                "secrets.source",
+                "secrets.source",
+                "secrets.source",
+                "secrets.source",
+                "secrets.server",
+            ]
+        );
+    }
+
+    #[test]
+    fn files_need_a_vault() {
+        let d = site_with("  - { id: server, server: { env: X_ } }", "github");
+        assert_eq!(codes(&d), ["secrets.attachment"]);
     }
 }

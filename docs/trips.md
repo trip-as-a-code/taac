@@ -281,9 +281,25 @@ chunks, ideas, packing) merged into it. Several people editing at once get fewer
 
 ## Secrets
 
-Booking references, phone numbers and anything else confidential are written as `{ secret: NAME }`. The value comes
-from `.env`, `secrets.yaml` or the environment, and only `taac build --reveal` (see [Command Line](cli.md)) ever fills
-it in, on your own machine. The website only learns that a value exists, never what it is.
+Booking references, PINs, door codes, phone numbers and anything else confidential are written as `{ secret: NAME }`,
+and files such as boarding passes and vouchers as `attachments`:
+
+```yaml
+booking:
+  status: booked
+  reference: { secret: CASA_REF }
+  codes: # anything else, by what it is
+    PIN: { secret: CASA_PIN }
+    Door: { secret: CASA_DOOR }
+  attachments: [{ secret: CASA_REF }] # every file kept under the name, or `file: voucher.pdf` for one
+contacts:
+  - { name: Front desk, phone: { secret: CASA_PHONE } }
+```
+
+A trip only ever names its secrets, and where the values are kept is up to the site (see [Sites](sites.md#secrets)),
+so the same trip works with a KeePass file, values on the server or nothing but your own machine. Without any of those,
+`taac build --reveal` (see [Command Line](cli.md)) still fills values in from `.env`, `secrets.yaml` or the
+environment, and the website only learns that a value exists.
 
 ## Validation
 

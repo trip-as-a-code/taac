@@ -14,7 +14,8 @@ use crate::generators;
 use crate::loader::{Site, Trip};
 use crate::model::{
     Booking, BookingStatus, Cost, Cover, DayPart, Group, IdeaDuration, ItemKind, Lottery, Member,
-    Opens, Place, Priority, Source, SourceRepo, Text, Transport,
+    Opens, Place, Priority, Secret, SecretAttachment, SecretProvider, Source, SourceRepo, Text,
+    Transport,
 };
 
 #[derive(Debug, Serialize)]
@@ -37,6 +38,53 @@ pub struct SiteInfo {
     /// Repository the trip files live in, for links to entries' lines.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<SourceRepo>,
+    /// Where secrets come from, first match winning.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<SecretSourceExport>,
+}
+
+/// A secret source as the site and the server see it: never a value.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretSourceExport {
+    pub id: String,
+    /// A `KeePass` file: where the site serves it, and where the build finds it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kdbx: Option<KdbxExport>,
+    /// How the server reads its values; the web build keeps it for the server only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server: Option<SecretProvider>,
+    /// Slugs of the trips it serves; empty for all.
+    pub trips: Vec<String>,
+    /// GitHub usernames of its `owners`, lowercase; empty for every member.
+    pub owner_logins: Vec<String>,
+    pub viewers: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KdbxExport {
+    /// Path relative to the site file.
+    pub path: String,
+    /// Where the site serves it (`/secrets/<id>.kdbx`).
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretCodeExport {
+    pub label: String,
+    /// The secret's name, when the site has somewhere to look it up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secret: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretAttachmentExport {
+    pub secret: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -86,6 +134,10 @@ pub struct TripExport {
     pub budget: Budget,
     pub packing: Vec<PackingCategoryExport>,
     pub overlays: Vec<OverlayExport>,
+    /// Each secret the trip names, with the member ids it belongs to; empty
+    /// when the site has no secret sources.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub secrets: std::collections::BTreeMap<String, Vec<String>>,
     pub artifacts: Artifacts,
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -267,6 +319,13 @@ pub struct BookingExport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     pub has_reference: bool,
+    /// The reference's secret name, when the site has somewhere to look it up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub codes: Vec<SecretCodeExport>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<SecretAttachmentExport>,
 }
 
 /// One of several reservations behind a plan.
@@ -319,6 +378,10 @@ pub struct ContactExport {
     pub role: Option<String>,
     pub has_phone: bool,
     pub has_email: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -528,7 +591,49 @@ pub fn export_site(site: &Site, diagnostics: Vec<Diagnostic>) -> SiteExport {
                 .filter(|d| d.trip.as_deref() == Some(trip.slug.as_str()))
                 .cloned()
                 .collect();
-            export_trip(trip, trip_diagnostics)
+            export_trip(
+                trip,
+                trip_diagnostics,
+                site.sources_for(trip).next().is_some(),
+            )
+        })
+        .collect();
+    let secrets = site
+        .secrets
+        .iter()
+        .map(|source| {
+            let served: Vec<&Trip> = site
+                .trips
+                .iter()
+                .filter(|t| source.serves(&t.listed))
+                .collect();
+            let mut owner_logins: Vec<String> = Vec::new();
+            for owner in &source.owners {
+                let login = served
+                    .iter()
+                    .flat_map(|t| &t.members)
+                    .find(|m| m.name.eq_ignore_ascii_case(owner))
+                    .and_then(|m| m.github.as_deref())
+                    .map(str::to_ascii_lowercase);
+                if let Some(login) = login.filter(|l| !owner_logins.contains(l)) {
+                    owner_logins.push(login);
+                }
+            }
+            SecretSourceExport {
+                id: source.id.clone(),
+                kdbx: source.kdbx.as_ref().map(|path| KdbxExport {
+                    path: path.clone(),
+                    url: format!("/secrets/{}.kdbx", source.id),
+                }),
+                server: source.server.clone(),
+                trips: if source.trips.is_empty() {
+                    Vec::new()
+                } else {
+                    served.iter().map(|t| t.slug.clone()).collect()
+                },
+                owner_logins,
+                viewers: source.viewers,
+            }
         })
         .collect();
     SiteExport {
@@ -538,6 +643,7 @@ pub fn export_site(site: &Site, diagnostics: Vec<Diagnostic>) -> SiteExport {
             description: site.metadata.description.clone(),
             access: site.access,
             source: site.source.clone(),
+            secrets,
         },
         trips,
         diagnostics: diagnostics
@@ -547,7 +653,9 @@ pub fn export_site(site: &Site, diagnostics: Vec<Diagnostic>) -> SiteExport {
     }
 }
 
-pub fn export_trip(trip: &Trip, diagnostics: Vec<Diagnostic>) -> TripExport {
+/// `has_sources`: the site has secret sources for this trip, so the export
+/// names secrets for the site to look up.
+pub fn export_trip(trip: &Trip, diagnostics: Vec<Diagnostic>, has_sources: bool) -> TripExport {
     let conflicts = crate::blockers::conflicts(trip);
     // Which plan carries the price for each booking reference.
     let priced: std::collections::HashMap<String, &str> = trip
@@ -591,8 +699,11 @@ pub fn export_trip(trip: &Trip, diagnostics: Vec<Diagnostic>) -> TripExport {
                         provider: None,
                         url: None,
                         has_reference: false,
+                        reference: None,
+                        codes: Vec::new(),
+                        attachments: Vec::new(),
                     },
-                    booking_export,
+                    |b| booking_export(b, has_sources),
                 ),
                 costs: item
                     .parts()
@@ -624,7 +735,7 @@ pub fn export_trip(trip: &Trip, diagnostics: Vec<Diagnostic>) -> TripExport {
                                 .into_iter()
                                 .map(str::to_owned)
                                 .collect(),
-                            booking: booking_export(&r.booking()),
+                            booking: booking_export(&r.booking(), has_sources),
                             costs: cost_exports(
                                 trip,
                                 &r.costs,
@@ -643,6 +754,8 @@ pub fn export_trip(trip: &Trip, diagnostics: Vec<Diagnostic>) -> TripExport {
                         role: c.role.clone(),
                         has_phone: c.phone.is_some(),
                         has_email: c.email.is_some(),
+                        phone: has_sources.then(|| c.phone.as_ref().map(name_of)).flatten(),
+                        email: has_sources.then(|| c.email.as_ref().map(name_of)).flatten(),
                     })
                     .collect(),
                 notes: item.notes.clone(),
@@ -681,7 +794,10 @@ pub fn export_trip(trip: &Trip, diagnostics: Vec<Diagnostic>) -> TripExport {
                     .map(|date| local_times(date, idea.start, idea.end, idea.part)),
                 choice: idea.choice.clone(),
                 transport: idea.transport.clone(),
-                booking: idea.booking.as_ref().map(booking_export),
+                booking: idea
+                    .booking
+                    .as_ref()
+                    .map(|b| booking_export(b, has_sources)),
                 area: idea.area.clone(),
                 places: idea_places.into_iter().map(|(id, _)| id).collect(),
                 members: trip
@@ -896,6 +1012,20 @@ pub fn export_trip(trip: &Trip, diagnostics: Vec<Diagnostic>) -> TripExport {
                 data: o.data.clone(),
             })
             .collect(),
+        secrets: if has_sources {
+            let mut uses = std::collections::BTreeMap::<String, Vec<String>>::new();
+            for usage in crate::secrets::collect_secret_refs(trip) {
+                let members = uses.entry(usage.secret).or_default();
+                for id in usage.members {
+                    if !members.contains(&id) {
+                        members.push(id);
+                    }
+                }
+            }
+            uses
+        } else {
+            std::collections::BTreeMap::new()
+        },
         artifacts: Artifacts {
             ics: generators::ics::generate(trip, None, None),
             geojson: generators::geojson::generate(trip),
@@ -1004,7 +1134,18 @@ fn local_times(
     }
 }
 
-fn booking_export(b: &Booking) -> BookingExport {
+fn name_of(s: &Secret) -> String {
+    s.secret.clone()
+}
+
+fn secret_attachment_export(a: &SecretAttachment) -> SecretAttachmentExport {
+    SecretAttachmentExport {
+        secret: a.secret.clone(),
+        file: a.file.clone(),
+    }
+}
+
+fn booking_export(b: &Booking, has_sources: bool) -> BookingExport {
     BookingExport {
         status: b.status,
         deadline: b.deadline,
@@ -1013,6 +1154,22 @@ fn booking_export(b: &Booking) -> BookingExport {
         provider: b.provider.clone(),
         url: b.url.clone(),
         has_reference: b.reference.is_some(),
+        reference: has_sources
+            .then(|| b.reference.as_ref().map(name_of))
+            .flatten(),
+        codes: b
+            .codes
+            .iter()
+            .map(|(label, s)| SecretCodeExport {
+                label: label.clone(),
+                secret: has_sources.then(|| name_of(s)),
+            })
+            .collect(),
+        attachments: if has_sources {
+            b.attachments.iter().map(secret_attachment_export).collect()
+        } else {
+            Vec::new()
+        },
     }
 }
 

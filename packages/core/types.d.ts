@@ -39,10 +39,49 @@ export interface Rates {
   rates: Record<string, number>
 }
 
+/** How the server reads a source's values: exactly one of these. */
+export interface SecretProvider {
+  file?: string
+  dir?: string
+  env?: string
+  exec?: string[]
+}
+
+/** A place secrets are kept; never a value. */
+export interface SecretSourceExport {
+  id: string
+  /** A KeePass file only browsers decrypt: where the build finds it and the site serves it. */
+  kdbx?: { path: string; url: string }
+  /** Values the server holds; the web build keeps this for the server only. */
+  server?: SecretProvider
+  /** Slugs of the trips it serves; empty for all. */
+  trips: string[]
+  /** GitHub usernames of its owners, lowercase; empty for every member. */
+  ownerLogins: string[]
+  viewers: boolean
+}
+
+export interface SecretCodeExport {
+  label: string
+  /** The secret's name, when the site has somewhere to look it up. */
+  secret?: string
+}
+
+export interface SecretAttachmentExport {
+  secret: string
+  file?: string
+}
+
 export interface SiteExport {
   apiVersion: 'taac/v1alpha4'
   /** `github`: signing in with GitHub is required (see each trip's `public` and `logins`). */
-  site: { title: Text; description?: Text; access: 'public' | 'github'; source?: SourceRepo }
+  site: {
+    title: Text
+    description?: Text
+    access: 'public' | 'github'
+    source?: SourceRepo
+    secrets?: SecretSourceExport[]
+  }
   trips: TripExport[]
   diagnostics: Diagnostic[]
 }
@@ -150,6 +189,10 @@ export interface Booking {
   provider?: string
   url?: string
   hasReference: boolean
+  /** The reference's secret name, when the site has somewhere to look it up. */
+  reference?: string
+  codes?: SecretCodeExport[]
+  attachments?: SecretAttachmentExport[]
 }
 
 export interface Idea {
@@ -219,7 +262,14 @@ export interface Item {
   bookings?: (Booking & { members: string[]; costs: Cost[] })[]
   /** Every cost, its reservations' included. */
   costs: Cost[]
-  contacts: { name: string; role?: string; hasPhone: boolean; hasEmail: boolean }[]
+  contacts: {
+    name: string
+    role?: string
+    hasPhone: boolean
+    hasEmail: boolean
+    phone?: string
+    email?: string
+  }[]
   notes?: string
   url?: string
   tags: string[]
@@ -400,6 +450,8 @@ export interface TripExport {
     }[]
   }[]
   overlays: { name: string; data: { type: string; features?: unknown[] } }[]
+  /** Each secret the trip names, with the member ids it belongs to. */
+  secrets?: Record<string, string[]>
   artifacts: {
     ics: string
     geojson: string

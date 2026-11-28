@@ -729,6 +729,20 @@
               "type": "null"
             }
           ]
+        },
+        "codes": {
+          "description": "Other codes by what they are: a PIN, the door, the lockbox, the Wi-Fi.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Secret"
+          }
+        },
+        "attachments": {
+          "description": "Files such as boarding passes and vouchers, kept in a `KeePass` vault.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SecretAttachment"
+          }
         }
       },
       "additionalProperties": false,
@@ -784,12 +798,33 @@
       ]
     },
     "Secret": {
-      "description": "A confidential value, resolved by name from `.env`, `secrets.yaml` or the\nenvironment. Only local builds run with `--reveal` ever see it.",
+      "description": "A confidential value, named here and kept in one of the site's `secrets`\nsources, `.env`, `secrets.yaml` or the environment. Published builds only\never carry its name.",
       "type": "object",
       "properties": {
         "secret": {
           "type": "string",
           "pattern": "^[A-Z][A-Z0-9_]*$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "secret"
+      ]
+    },
+    "SecretAttachment": {
+      "description": "Files kept under a secret's name in a `KeePass` vault: all of them, or the one named.",
+      "type": "object",
+      "properties": {
+        "secret": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "file": {
+          "description": "One file's name; without it, every file kept under the secret.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,
@@ -866,6 +901,20 @@
               "type": "null"
             }
           ]
+        },
+        "codes": {
+          "description": "Other codes by what they are: a PIN, the door, the lockbox, the Wi-Fi.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Secret"
+          }
+        },
+        "attachments": {
+          "description": "Files such as boarding passes and vouchers, kept in a `KeePass` vault.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SecretAttachment"
+          }
         },
         "costs": {
           "description": "What this reservation cost; `who` defaults to the reservation's.",

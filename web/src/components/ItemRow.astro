@@ -9,6 +9,7 @@ import Money from '@/components/Money.astro'
 import LotteryEntry from '@/components/LotteryEntry.astro'
 import { entryTickItem } from '@/lib/deadlines'
 import Opens from '@/components/Opens.astro'
+import SecretValue from '@/components/SecretValue.astro'
 import type { I18n } from '@/i18n'
 import { isLabelled, issuesOf, itemFacts } from '@/lib/facts'
 import { photoOf, photoSrc } from '@/lib/photos'
@@ -88,6 +89,8 @@ const hasDetails =
   item.contacts.length > 0 ||
   item.costs.length > 0 ||
   item.booking.hasReference ||
+  (item.booking.codes?.length ?? 0) > 0 ||
+  (item.booking.attachments?.length ?? 0) > 0 ||
   Boolean(item.url) ||
   places.length > 0 ||
   Boolean(sourceHref(item.source))
@@ -328,14 +331,41 @@ const offsetLabel =
           {item.booking.hasReference && (
             <li>
               <Icon name="ticket" size={15} />
-              {t('item.reference')}
+              {item.booking.reference ? (
+                <SecretValue trip={trip} name={item.booking.reference} mask={t('item.reference')} i18n={i18n} />
+              ) : (
+                t('item.reference')
+              )}
             </li>
           )}
+          {(item.booking.codes ?? []).map((code) => (
+            <li>
+              <Icon name="lock" size={15} />
+              <span class="secondary">{code.label}:</span>{' '}
+              {code.secret ? <SecretValue trip={trip} name={code.secret} i18n={i18n} /> : '••••••'}
+            </li>
+          ))}
+          {(item.booking.attachments ?? []).map((a) => (
+            <li>
+              <Icon name="paperclip" size={15} />
+              <SecretValue trip={trip} name={a.secret} files file={a.file} i18n={i18n} />
+            </li>
+          ))}
           {item.contacts.map((c) => (
             <li>
               <Icon name="phone" size={15} />
               {c.name}
               {c.role && <span class="secondary">· {c.role}</span>}
+              {c.phone && (
+                <span class="secondary">
+                  · <SecretValue trip={trip} name={c.phone} i18n={i18n} />
+                </span>
+              )}
+              {c.email && (
+                <span class="secondary">
+                  · <SecretValue trip={trip} name={c.email} i18n={i18n} />
+                </span>
+              )}
             </li>
           ))}
           {item.costs.map((c) => (

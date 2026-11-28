@@ -1136,3 +1136,99 @@ describe('place photos', () => {
     expect((await get('../thumb')).status).not.toBe(200)
   })
 })
+
+describe('secrets', () => {
+  const secretManifest = normalise({
+    title: 'Trips',
+    auth: 'github',
+    secrets: [
+      { id: 'first', server: { env: 'A_' }, trips: [], ownerLogins: [], viewers: false },
+      { id: 'second', server: { env: 'B_' }, trips: [], ownerLogins: [], viewers: false },
+    ],
+    trips: {
+      japan: {
+        title: 'Japan',
+        logins: ['alex', 'grandma'],
+        roles: { alex: 'member', grandma: 'viewer' },
+        secrets: { PNR: ['alex', 'grandma'], DOOR: ['alex'], OTHERS: ['grandma'] },
+      },
+    },
+    slugs: ['japan'],
+    locales: ['en'],
+    defaultLocale: 'en',
+  })
+  const reader = (values: Record<string, string>) => ({
+    read: async (names: string[]) => Object.fromEntries(names.flatMap((n) => (values[n] ? [[n, values[n]]] : []))),
+  })
+  const secretHandler = (
+    who: string,
+    manifest = secretManifest,
+    secretReaders: Record<string, ReturnType<typeof reader>> = {
+      first: reader({ PNR: 'ABC123' }),
+      second: reader({ PNR: 'stale', DOOR: '4821', OTHERS: 'not yours' }),
+    },
+  ) =>
+    createHandler(
+      {
+        dist,
+        publicUrl: 'https://trips.example',
+        sessionSecret: 'secret',
+        github: { clientId: 'id', clientSecret: 'shh' },
+        store: memoryStore(),
+        fetcher: github(who),
+        secretReaders,
+      },
+      manifest,
+    )
+
+  it('hands members what belongs to their plans, the first source to have a value winning', async () => {
+    const handle = secretHandler('Alex')
+    const cookie = await signIn(handle)
+    const response = await handle(
+      new Request('https://trips.example/api/trips/japan/secrets', { headers: { Cookie: cookie } }),
+    )
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ values: { PNR: 'ABC123', DOOR: '4821' } })
+  })
+
+  it('keeps them from viewers, unless a source says so, and from anyone signed out', async () => {
+    const handle = secretHandler('Grandma')
+    const cookie = await signIn(handle)
+    const viewer = await handle(
+      new Request('https://trips.example/api/trips/japan/secrets', { headers: { Cookie: cookie } }),
+    )
+    expect(await viewer.json()).toEqual({ values: {} })
+    const anonymous = await handle(new Request('https://trips.example/api/trips/japan/secrets'))
+    expect(anonymous.status).toBe(401)
+  })
+
+  it("gives each person their own value for a name, from the sources they're owners of", async () => {
+    const manifest = normalise({
+      ...secretManifest,
+      secrets: [
+        { id: 'alex', server: { env: 'A_' }, trips: [], ownerLogins: ['alex'], viewers: false },
+        { id: 'sam', server: { env: 'S_' }, trips: [], ownerLogins: ['sam'], viewers: false },
+      ],
+      trips: {
+        japan: {
+          title: 'Japan',
+          logins: ['alex', 'sam'],
+          roles: { alex: 'member', sam: 'member' },
+          secrets: { PASSPORT: ['alex', 'sam'] },
+        },
+      },
+    })
+    const readers = { alex: reader({ PASSPORT: 'alex-passport' }), sam: reader({ PASSPORT: 'sam-passport' }) }
+    for (const [who, passport] of [
+      ['Alex', 'alex-passport'],
+      ['Sam', 'sam-passport'],
+    ] as const) {
+      const handle = secretHandler(who, manifest, readers)
+      const cookie = await signIn(handle)
+      const response = await handle(
+        new Request('https://trips.example/api/trips/japan/secrets', { headers: { Cookie: cookie } }),
+      )
+      expect(await response.json()).toEqual({ values: { PASSPORT: passport } })
+    }
+  })
+})

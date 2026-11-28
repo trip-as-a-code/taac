@@ -1,0 +1,3 @@
+kind: Added
+body: 'Secrets kept where the site says: KeePass vaults opened only in the browser (remembered on the device encrypted, one password opening several), or values the server reads from a file, a mounted secret, the environment or a command and shows to the people they belong to, plus files such as boarding passes and the taac secret command.'
+time: 2026-11-21T18:30:26.687513147+02:00

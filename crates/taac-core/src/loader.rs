@@ -12,8 +12,8 @@ use jiff::civil::Date;
 
 use crate::model::{
     Base, Blocker, Choice, CurrencyConfig, Group, Idea, Item, ItemKind, Member, PackingCategory,
-    Pass, Place, PlaceRef, SiteFile, SiteKind, SiteMetadata, Source, SourceRepo, Spending, Task,
-    TripFile, TripKind, TripMetadata,
+    Pass, Place, PlaceRef, SecretSource, SiteFile, SiteKind, SiteMetadata, Source, SourceRepo,
+    Spending, Task, TripFile, TripKind, TripMetadata,
 };
 
 pub type Files = BTreeMap<String, String>;
@@ -23,12 +23,24 @@ pub struct Site {
     pub metadata: SiteMetadata,
     pub access: crate::model::SiteAccess,
     pub source: Option<SourceRepo>,
+    /// Where secrets come from, first match winning; `kdbx` paths resolved
+    /// against the site file's directory.
+    pub secrets: Vec<SecretSource>,
     pub trips: Vec<Trip>,
+}
+
+impl Site {
+    /// The secret sources serving `trip`, in order.
+    pub fn sources_for<'a>(&'a self, trip: &'a Trip) -> impl Iterator<Item = &'a SecretSource> {
+        self.secrets.iter().filter(|s| s.serves(&trip.listed))
+    }
 }
 
 #[derive(Debug, Clone)]
 pub struct Trip {
     pub slug: String,
+    /// Its `path` as the site file lists it, which `secrets` refer to it by.
+    pub listed: String,
     /// Directory the trip's relative paths resolve against.
     pub dir: String,
     pub files: Vec<String>,
@@ -324,14 +336,25 @@ pub fn load_site(files: &Files, site_path: &str) -> (Option<Site>, Vec<Diagnosti
         let path = join(site_dir, &entry.path);
         if let Some(mut trip) = load_trip(files, &path, &mut diagnostics) {
             trip.public = entry.public;
+            trip.listed.clone_from(&entry.path);
             trips.push(trip);
         }
     }
+
+    let secrets = site_file
+        .secrets
+        .into_iter()
+        .map(|mut source| {
+            source.kdbx = source.kdbx.map(|path| join(site_dir, &path));
+            source
+        })
+        .collect();
 
     let site = Site {
         metadata: site_file.metadata,
         access: site_file.access,
         source: site_file.source,
+        secrets,
         trips,
     };
     (Some(site), diagnostics)
@@ -347,6 +370,7 @@ pub fn load_standalone_trip(files: &Files, path: &str) -> (Option<Site>, Vec<Dia
         },
         access: crate::model::SiteAccess::Public,
         source: None,
+        secrets: Vec::new(),
         trips: vec![trip],
     });
     (site, diagnostics)
@@ -422,6 +446,7 @@ fn load_trip(files: &Files, path: &str, diagnostics: &mut Vec<Diagnostic>) -> Op
     let slug = slug(&metadata.title);
     let mut trip = Trip {
         slug: slug.clone(),
+        listed: path.to_owned(),
         dir: dir.clone(),
         files: std::iter::once(main_path.clone())
             .chain(parts.iter().map(|(p, _)| p.clone()))
