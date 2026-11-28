@@ -48,3 +48,7 @@ The server is configured through its environment:
   there are none, and the bell still works.
 - `TAAC_NOINDEX`: `true` keeps search engines out of a public site.
 - `PORT`, `TAAC_DIST`: `8080` and `/srv/site` unless set.
+
+A site with a `server` [secret source](sites.md#secrets) also needs its values where the source points. The Helm
+chart mounts a Secret, one key per secret, with `secrets.existingSecret`, at `/run/secrets/taac` unless
+`secrets.mountPath` says otherwise.

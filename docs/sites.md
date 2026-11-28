@@ -25,6 +25,55 @@ sees the trips they're a member of: a member is matched by their `github` userna
 A member's `role` decides what they can do: `member`, the default, can do everything, while `viewer` can look and
 comment but doesn't tick anything off.
 
+## Secrets
+
+A site says where its trips' secrets are kept, under `secrets:`, in the order to look them up, and the first source
+that has a value wins:
+
+```yaml
+access: github
+secrets:
+  # Values the server reads and shows to signed-in members, here from a mounted Kubernetes secret.
+  - id: server
+    server: { dir: /run/secrets/taac }
+  # A KeePass file only browsers open, for two people, on every trip they're on.
+  - id: alex-sam
+    kdbx: vaults/alex-sam.kdbx
+    owners: [Alex, Sam]
+  # One trip's vault, for everyone on it.
+  - id: lisbon
+    kdbx: vaults/lisbon.kdbx
+    trips: [trips/lisbon.yaml]
+```
+
+Each source serves the members of its `trips` (every trip, if left out), or only its `owners` among them, and
+`viewers: true` lets in members with `role: viewer` too. On top of that, a value only goes to the people of the plan,
+reservation or idea that names it, so Sam doesn't see the reference for a flight only Alex takes.
+
+- **`server`**: the server holds the values and hands them out once people sign in, so it needs `access: github`.
+  Adding someone to a trip is all it takes for them to see its values. It reads them in one of these ways:
+  - `dir`: a directory with one file per secret, named after it, such as a mounted Kubernetes or Docker secret.
+  - `file`: a `.env`, YAML or JSON file of `NAME: value`.
+  - `env`: environment variables starting with a prefix, so `env: TAAC_SECRET_` reads `CASA_DOOR` from
+    `TAAC_SECRET_CASA_DOOR`.
+  - `exec`: a command that gets every name the site uses on stdin, one per line, and prints `NAME: value` lines (YAML,
+    JSON or `.env`). The server runs it once and keeps the answer until it restarts, which suits secret managers that
+    count calls, such as `exec: [op, inject, -i, /etc/taac/secrets.tpl.yaml]` with 1Password.
+
+  Paths are where the server finds them, and `taac build --reveal` reads relative ones from the site's directory.
+
+- **`kdbx`**: a KeePass 4 file in the repository, which the site serves still encrypted to the people it's for and
+  their browser opens with its password, which never reaches the server. It's the place for what shouldn't be readable
+  on the server at all, like passport scans, and the only place for files. Fill it with
+  [`taac secret`](cli.md#secrets) or any KeePass app: an entry's title is the secret's name, its password the value and
+  its attachments the files. Old versions stay in git history, so changing the password doesn't lock out a copy someone
+  already has.
+
+On the site, the lock in the top bar opens vaults, and so does tapping a secret that's still in one. "Remember on this
+device" keeps the password in the browser, encrypted with a key the browser can't hand out, until Lock or signing out
+forgets it. A vault can keep another vault's password (`taac secret link`), so one password opens both. Values a page
+showed stay there offline, until signing out.
+
 ## Sharing a Trip
 
 Members can make view-only links from Share on any of a trip's pages. Whoever has the link sees that one trip without
