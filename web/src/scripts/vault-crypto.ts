@@ -1,5 +1,6 @@
-// Pure zero-knowledge KDBX4 decryption (kdbxweb + hash-wasm Argon2) and
-// `#k=` URL fragment helpers. Shared between the Web Worker and unit tests.
+// KDBX4 decryption (kdbxweb, with hash-wasm's Argon2), shared by the Web
+// Worker and the tests. An entry's title is a secret's name, its password the
+// value, its attachments the files kept under that name.
 
 import { DOMParser as XmlDomParser, XMLSerializer as XmlDomSerializer } from '@xmldom/xmldom'
 import { argon2d, argon2id } from 'hash-wasm'
@@ -19,14 +20,13 @@ export const VAULT_LINK_PREFIX = 'taac:vault:'
 
 export interface DecryptedEntry {
   value: string | null
-  fields: Record<string, string>
-  /** Binary attachments as raw bytes (transferable from worker). */
+  /** Files by name, as bytes (transferable from the worker). */
   attachments: Record<string, Uint8Array>
 }
 
 export interface DecryptedVault {
   entries: Record<string, DecryptedEntry>
-  /** `tripSlug -> sharedVaultPassword` extracted from `taac:vault:<slug>` entries. */
+  /** Other vaults' passwords by source id, from `taac:vault:<id>` entries. */
   linkedVaults: Record<string, string>
 }
 
@@ -80,16 +80,9 @@ function walkGroup(group: kdbxweb.KdbxGroup, out: DecryptedVault) {
       (password && password.length > 0 ? password : null) ?? (valueField && valueField.length > 0 ? valueField : null)
 
     if (title.startsWith(VAULT_LINK_PREFIX)) {
-      const slug = title.slice(VAULT_LINK_PREFIX.length)
-      if (slug && primary) out.linkedVaults[slug] = primary
+      const id = title.slice(VAULT_LINK_PREFIX.length)
+      if (id && primary) out.linkedVaults[id] = primary
       continue
-    }
-
-    const fields: Record<string, string> = {}
-    for (const [k, v] of entry.fields.entries()) {
-      if (k === 'Title') continue
-      const text = fieldValue(v)
-      if (text !== null && text.length > 0) fields[k] = text
     }
 
     const attachments: Record<string, Uint8Array> = {}
@@ -104,13 +97,13 @@ function walkGroup(group: kdbxweb.KdbxGroup, out: DecryptedVault) {
       }
     }
 
-    out.entries[title] = { value: primary, fields, attachments }
+    out.entries[title] = { value: primary, attachments }
   }
 
   for (const sub of group.groups) walkGroup(sub, out)
 }
 
-/** Decrypts a `.kdbx` buffer with `password` strictly client-side. */
+/** Decrypts a `.kdbx` buffer with `password`, in this browser. */
 export async function decryptKdbx(buffer: ArrayBuffer, password: string): Promise<DecryptedVault> {
   ensureArgon2()
   const credentials = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString(password))
@@ -118,44 +111,4 @@ export async function decryptKdbx(buffer: ArrayBuffer, password: string): Promis
   const out: DecryptedVault = { entries: {}, linkedVaults: {} }
   for (const group of db.groups) walkGroup(group, out)
   return out
-}
-
-/** Encodes a UTF-8 passphrase as unpadded URL-safe Base64 (RFC 4648 §5) for `#k=`. */
-export function encodeShareKey(passphrase: string): string {
-  const bytes = new TextEncoder().encode(passphrase)
-  let binary = ''
-  for (const b of bytes) binary += String.fromCharCode(b)
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
-
-/** Decodes an unpadded URL-safe Base64 string from `#k=`. */
-export function decodeShareKey(encoded: string): string | null {
-  try {
-    const padded = encoded.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((encoded.length + 3) % 4)
-    const binary = atob(padded)
-    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0))
-    return new TextDecoder().decode(bytes)
-  } catch {
-    return null
-  }
-}
-
-/**
- * Extracts `#k=<base64url>` from `hash` (e.g. `#k=abc` or `#item-1&k=abc`),
- * returning the decoded passphrase and the cleaned hash without `k=`.
- */
-export function extractHashKey(hash: string): { key: string | null; cleanHash: string } {
-  if (!hash || !hash.startsWith('#')) return { key: null, cleanHash: hash }
-  const raw = hash.slice(1)
-  const parts = raw.split('&')
-  let found: string | null = null
-  const kept: string[] = []
-  for (const part of parts) {
-    if (part.startsWith('k=')) {
-      found = decodeShareKey(part.slice(2))
-    } else if (part.length > 0) {
-      kept.push(part)
-    }
-  }
-  return { key: found, cleanHash: kept.length > 0 ? `#${kept.join('&')}` : '' }
 }

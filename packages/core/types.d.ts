@@ -39,41 +39,37 @@ export interface Rates {
   rates: Record<string, number>
 }
 
-export interface PersonalVaultExport {
+/** How the server reads a source's values: exactly one of these. */
+export interface SecretProvider {
+  file?: string
+  dir?: string
+  env?: string
+  exec?: string[]
+}
+
+/** A place secrets are kept; never a value. */
+export interface SecretSourceExport {
   id: string
-  owner: string
-  ownerLogins?: string[]
-  /** Path relative to `site.yaml` (used by the web build to copy/serve the `.kdbx`). */
-  path: string
-  /** Public URL path where the `.kdbx` is served (`/vaults/<id>.kdbx`). */
-  url: string
-}
-
-export interface TripVaultExport {
-  /** Path relative to `site.yaml` (used by the web build to copy/serve the `.kdbx`). */
-  path: string
-  /** Public URL path where the `.kdbx` is served (`/trips/<slug>/vault.kdbx`). */
-  url: string
-  share: boolean
+  /** A KeePass file only browsers decrypt: where the build finds it and the site serves it. */
+  kdbx?: { path: string; url: string }
+  /** Values the server holds; the web build keeps this for the server only. */
+  server?: SecretProvider
+  /** Slugs of the trips it serves; empty for all. */
+  trips: string[]
+  /** GitHub usernames of its owners, lowercase; empty for every member. */
+  ownerLogins: string[]
   viewers: boolean
-}
-
-export interface SecretRefExport {
-  secret: string
-  field?: string
-  vault?: string
 }
 
 export interface SecretCodeExport {
   label: string
-  secret?: SecretRefExport
+  /** The secret's name, when the site has somewhere to look it up. */
+  secret?: string
 }
 
 export interface SecretAttachmentExport {
   secret: string
-  attachment?: string
-  all?: boolean
-  vault?: string
+  file?: string
 }
 
 export interface SiteExport {
@@ -84,7 +80,7 @@ export interface SiteExport {
     description?: Text
     access: 'public' | 'github'
     source?: SourceRepo
-    vaults?: PersonalVaultExport[]
+    secrets?: SecretSourceExport[]
   }
   trips: TripExport[]
   diagnostics: Diagnostic[]
@@ -193,9 +189,8 @@ export interface Booking {
   provider?: string
   url?: string
   hasReference: boolean
-  reference?: SecretRefExport
-  hasPin?: boolean
-  pin?: SecretRefExport
+  /** The reference's secret name, when the site has somewhere to look it up. */
+  reference?: string
   codes?: SecretCodeExport[]
   attachments?: SecretAttachmentExport[]
 }
@@ -272,8 +267,8 @@ export interface Item {
     role?: string
     hasPhone: boolean
     hasEmail: boolean
-    phone?: SecretRefExport
-    email?: SecretRefExport
+    phone?: string
+    email?: string
   }[]
   notes?: string
   url?: string
@@ -455,7 +450,8 @@ export interface TripExport {
     }[]
   }[]
   overlays: { name: string; data: { type: string; features?: unknown[] } }[]
-  vault?: TripVaultExport
+  /** Each secret the trip names, with the member ids it belongs to. */
+  secrets?: Record<string, string[]>
   artifacts: {
     ics: string
     geojson: string

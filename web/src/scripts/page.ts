@@ -13,7 +13,7 @@ import { me } from '@/scripts/session'
 import { setupShare } from '@/scripts/share'
 import { setupPhotos } from '@/scripts/photo'
 import { setupTooltips } from '@/scripts/tooltip'
-import { lockAllVaults, setupVault } from '@/scripts/vault'
+import { forgetSecrets, setupSecrets } from '@/scripts/secrets'
 
 const LANG_COOKIE = 'taac_lang'
 let once = false
@@ -39,7 +39,7 @@ export function setupPage() {
   fitAll()
   setupAvatars()
   void applySession()
-  void setupVault()
+  void setupSecrets()
   void setupShare()
   void setupComments()
   void setupNotifications()
@@ -154,9 +154,13 @@ async function followAccountLanguage() {
 }
 
 function forgetOfflineCopiesOnLogout() {
-  document.querySelector('form[action="/api/logout"]')?.addEventListener('submit', () => {
-    lockAllVaults()
-    if ('caches' in window) void caches.delete('taac-v1')
+  const form = document.querySelector<HTMLFormElement>('form[action="/api/logout"]')
+  // Signing out waits for the copies and the vaults to be gone, or leaving
+  // the page could cut that short.
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    await Promise.all([forgetSecrets(), 'caches' in window ? caches.delete('taac-v1') : null]).catch(() => undefined)
+    form.submit()
   })
 }
 

@@ -1,16 +1,20 @@
-//! `KeePass` 4 (`.kdbx`) vault read/write helpers for `taac secret` and `taac build --reveal`.
+//! `KeePass` 4 (`.kdbx`) vaults for `taac secret` and `taac build --reveal`:
+//! an entry's title is the secret's name, its password the value, its
+//! attachments the files kept under that name.
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
 
+pub use keepass::Database;
+use keepass::DatabaseKey;
 use keepass::config::{DatabaseConfig, KdfConfig};
 use keepass::db::{EntryId, GroupRef, Value};
-use keepass::{Database, DatabaseKey};
 
 use crate::secrets::SecretStore;
 
-/// Prefix for chaining entries in a personal vault that unlock a trip's shared vault.
+/// An entry titled `taac:vault:<id>` holds the password of the secret
+/// source `<id>`, so opening this vault opens that one too.
 pub const VAULT_LINK_PREFIX: &str = "taac:vault:";
 
 /// Browser-friendly KDBX4 configuration (Argon2id: 16 MiB, 2 iterations, 1 lane, AES-256).
@@ -104,14 +108,10 @@ fn find_or_create_entry_id(db: &mut Database, title: &str) -> EntryId {
     entry.id()
 }
 
-/// Returns the entry's primary value (`Password`, falling back to custom `Value`)
-/// or a named field if `field` is `Some`.
-pub fn get_field(db: &Database, title: &str, field: Option<&str>) -> Option<String> {
+/// The entry's value: its `Password`, or a custom `Value` field.
+pub fn get_value(db: &Database, title: &str) -> Option<String> {
     let id = find_entry_id(db, title)?;
     let entry = db.entry(id)?;
-    if let Some(name) = field {
-        return entry.get(name).map(str::to_owned);
-    }
     entry
         .get_password()
         .filter(|v| !v.is_empty())
@@ -119,12 +119,11 @@ pub fn get_field(db: &Database, title: &str, field: Option<&str>) -> Option<Stri
         .map(str::to_owned)
 }
 
-/// Sets (or creates) an entry's primary value (`Password`) or a named custom field.
-pub fn set_field(db: &mut Database, title: &str, field: Option<&str>, value: &str) {
+/// Sets an entry's value (its `Password`), creating the entry if needed.
+pub fn set_value(db: &mut Database, title: &str, value: &str) {
     let id = find_or_create_entry_id(db, title);
     let mut entry = db.entry_mut(id).expect("entry exists");
-    let key = field.unwrap_or("Password");
-    entry.set_protected(key, value);
+    entry.set_protected("Password", value);
 }
 
 /// Attaches (or replaces) a binary file on an entry (creating the entry if needed).
@@ -143,19 +142,16 @@ pub fn get_attachment(db: &Database, title: &str, filename: &str) -> Option<Vec<
     Some(att.data.get().clone())
 }
 
-/// Stores a trip's shared vault password inside a personal vault for single-password unlock.
-pub fn set_vault_link(personal_db: &mut Database, trip_slug: &str, shared_password: &str) {
-    let title = format!("{VAULT_LINK_PREFIX}{trip_slug}");
-    set_field(personal_db, &title, None, shared_password);
+/// Keeps source `id`'s password in `db`, so opening `db` opens it too.
+pub fn set_vault_link(db: &mut Database, id: &str, password: &str) {
+    set_value(db, &format!("{VAULT_LINK_PREFIX}{id}"), password);
 }
 
 /// Summary of an entry in a vault, for `taac secret list` and `taac secret verify`.
 #[derive(Debug, Clone)]
 pub struct EntrySummary {
     pub title: String,
-    pub has_value: bool,
     pub value: Option<String>,
-    pub fields: Vec<(String, String)>,
     pub attachments: Vec<(String, usize)>,
 }
 
@@ -176,20 +172,6 @@ pub fn list_entries(db: &Database) -> Vec<EntrySummary> {
             .filter(|v| !v.is_empty())
             .or_else(|| entry.get("Value").filter(|v| !v.is_empty()))
             .map(str::to_owned);
-        let mut fields = Vec::new();
-        for (k, v) in &entry.fields {
-            if matches!(
-                k.as_str(),
-                "Title" | "Password" | "Value" | "UserName" | "URL" | "Notes"
-            ) {
-                continue;
-            }
-            let text = v.get();
-            if !text.is_empty() {
-                fields.push((k.clone(), text.clone()));
-            }
-        }
-        fields.sort_by(|a, b| a.0.cmp(&b.0));
         let mut attachments: Vec<(String, usize)> = entry
             .attachments_named()
             .map(|(name, att)| (name.to_owned(), att.data.get().len()))
@@ -197,9 +179,7 @@ pub fn list_entries(db: &Database) -> Vec<EntrySummary> {
         attachments.sort_by(|a, b| a.0.cmp(&b.0));
         out.push(EntrySummary {
             title: title.to_owned(),
-            has_value: primary.is_some(),
             value: primary,
-            fields,
             attachments,
         });
     }
@@ -228,37 +208,7 @@ pub fn extend_secret_store(store: &mut SecretStore, db: &Database) {
         {
             store.insert(title, primary);
         }
-        for (k, v) in &entry.fields {
-            if k == "Title" {
-                continue;
-            }
-            let text = v.get();
-            if !text.is_empty() {
-                store.insert_field(title, k, text);
-            }
-        }
     }
-}
-
-/// Encodes UTF-8 bytes as unpadded URL-safe Base64 (RFC 4648 §5) for `#k=` share fragments.
-pub fn base64url_encode(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = u32::from(chunk[0]);
-        let b1 = u32::from(chunk.get(1).copied().unwrap_or(0));
-        let b2 = u32::from(chunk.get(2).copied().unwrap_or(0));
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[(n & 0x3f) as usize] as char);
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -271,8 +221,7 @@ mod tests {
     #[test]
     fn roundtrip_kdbx4_entries_fields_and_attachments() {
         let mut db = new_database();
-        set_field(&mut db, "TAP_LISBON", None, "ABC123");
-        set_field(&mut db, "TAP_LISBON", Some("Phone"), "+351 21 000 0000");
+        set_value(&mut db, "TAP_LISBON", "ABC123");
         // Include non-UTF-8 bytes to prove real binary PDF attachment support.
         let pdf_bytes = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\ntest".to_vec();
         attach_file(&mut db, "TAP_LISBON", "boarding.pdf", pdf_bytes.clone());
@@ -285,15 +234,11 @@ mod tests {
         let reopened = open_reader(&mut cursor, "master-pass").expect("open kdbx4");
 
         assert_eq!(
-            get_field(&reopened, "TAP_LISBON", None).as_deref(),
+            get_value(&reopened, "TAP_LISBON").as_deref(),
             Some("ABC123")
         );
         assert_eq!(
-            get_field(&reopened, "TAP_LISBON", Some("Phone")).as_deref(),
-            Some("+351 21 000 0000")
-        );
-        assert_eq!(
-            get_field(&reopened, "taac:vault:lisbon", None).as_deref(),
+            get_value(&reopened, "taac:vault:lisbon").as_deref(),
             Some("trip-shared-pass")
         );
         assert_eq!(
@@ -310,30 +255,11 @@ mod tests {
 
         let mut store = SecretStore::default();
         extend_secret_store(&mut store, &reopened);
-        assert_eq!(
-            store.get(&Secret {
-                secret: "TAP_LISBON".to_owned(),
-                field: None,
-                vault: None,
-            }),
-            Some("ABC123")
-        );
-        assert_eq!(
-            store.get(&Secret {
-                secret: "TAP_LISBON".to_owned(),
-                field: Some("Phone".to_owned()),
-                vault: None,
-            }),
-            Some("+351 21 000 0000")
-        );
-    }
-
-    #[test]
-    fn base64url_matches_rfc4648() {
-        assert_eq!(base64url_encode(b""), "");
-        assert_eq!(base64url_encode(b"f"), "Zg");
-        assert_eq!(base64url_encode(b"fo"), "Zm8");
-        assert_eq!(base64url_encode(b"foo"), "Zm9v");
-        assert_eq!(base64url_encode(b"foobar"), "Zm9vYmFy");
+        let named = |secret: &str| Secret {
+            secret: secret.to_owned(),
+        };
+        assert_eq!(store.get(&named("TAP_LISBON")), Some("ABC123"));
+        // A link holds another vault's password, not a secret of the trip's.
+        assert_eq!(store.get(&named("taac:vault:lisbon")), None);
     }
 }

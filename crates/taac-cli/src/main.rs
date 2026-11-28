@@ -2,16 +2,16 @@
 
 mod files;
 mod secret_cmd;
+mod sources;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use taac_core::diagnostics::{Diagnostic, has_errors};
 use taac_core::generators;
-use taac_core::secrets::SecretStore;
 
 #[derive(Parser)]
 #[command(
@@ -41,11 +41,12 @@ enum Command {
         path: PathBuf,
         #[arg(short, long, default_value = "dist")]
         out: PathBuf,
-        /// Include confidential values from `.kdbx` vaults, `.env`, `secrets.yaml` and the
-        /// environment. Never publish the result.
+        /// Include confidential values from the site's `secrets` sources,
+        /// `.env`, `secrets.yaml` and the environment. Never publish the result.
         #[arg(long)]
         reveal: bool,
-        /// Environment variable containing the `.kdbx` vault password (with `--reveal`).
+        /// Environment variable holding the `KeePass` vaults' password (with
+        /// `--reveal`); otherwise each vault asks for its own.
         #[arg(long)]
         vault_password_env: Option<String>,
     },
@@ -106,16 +107,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let Some(site) = site.filter(|_| !has_errors(&diagnostics)) else {
                 bail!("fix the errors above first");
             };
-            let secrets = reveal.then(|| {
-                let mut store = load_secrets(&path);
-                secret_cmd::load_kdbx_secrets(
-                    &site,
-                    &path,
-                    vault_password_env.as_deref(),
-                    &mut store,
-                );
-                store
-            });
+            let secrets =
+                reveal.then(|| sources::reveal(&site, &path, vault_password_env.as_deref()));
             for trip in &site.trips {
                 let dir = out.join(&trip.slug);
                 fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
@@ -174,32 +167,6 @@ fn report(diagnostics: &[Diagnostic]) {
     for d in diagnostics {
         eprintln!("{d}");
     }
-}
-
-/// `.env` and `secrets.yaml` next to the input and in the working directory,
-/// then the process environment, later sources winning.
-fn load_secrets(path: &Path) -> SecretStore {
-    let mut store = SecretStore::default();
-    let base = if path.is_dir() {
-        path
-    } else {
-        path.parent().unwrap_or(Path::new("."))
-    };
-    for dir in [Path::new("."), base] {
-        if let Ok(content) = fs::read_to_string(dir.join(".env")) {
-            store.extend_from_dotenv(&content);
-        }
-        if let Some(Err(err)) = fs::read_to_string(dir.join("secrets.yaml"))
-            .ok()
-            .map(|content| store.extend_from_yaml(&content))
-        {
-            eprintln!("warning: {}: {err}", dir.join("secrets.yaml").display());
-        }
-    }
-    for (key, value) in std::env::vars() {
-        store.insert(key, value);
-    }
-    store
 }
 
 #[cfg(test)]

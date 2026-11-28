@@ -12,8 +12,8 @@ use jiff::civil::Date;
 
 use crate::model::{
     Base, Blocker, Choice, CurrencyConfig, Group, Idea, Item, ItemKind, Member, PackingCategory,
-    Pass, PersonalVault, Place, PlaceRef, SiteFile, SiteKind, SiteMetadata, Source, SourceRepo,
-    Spending, Task, TripFile, TripKind, TripMetadata, TripVault,
+    Pass, Place, PlaceRef, SecretSource, SiteFile, SiteKind, SiteMetadata, Source, SourceRepo,
+    Spending, Task, TripFile, TripKind, TripMetadata,
 };
 
 pub type Files = BTreeMap<String, String>;
@@ -23,14 +23,24 @@ pub struct Site {
     pub metadata: SiteMetadata,
     pub access: crate::model::SiteAccess,
     pub source: Option<SourceRepo>,
-    /// Personal `KeePass` vaults declared on `site.yaml`, with `path` resolved relative to `site.yaml`.
-    pub vaults: IndexMap<String, PersonalVault>,
+    /// Where secrets come from, first match winning; `kdbx` paths resolved
+    /// against the site file's directory.
+    pub secrets: Vec<SecretSource>,
     pub trips: Vec<Trip>,
+}
+
+impl Site {
+    /// The secret sources serving `trip`, in order.
+    pub fn sources_for<'a>(&'a self, trip: &'a Trip) -> impl Iterator<Item = &'a SecretSource> {
+        self.secrets.iter().filter(|s| s.serves(&trip.listed))
+    }
 }
 
 #[derive(Debug, Clone)]
 pub struct Trip {
     pub slug: String,
+    /// Its `path` as the site file lists it, which `secrets` refer to it by.
+    pub listed: String,
     /// Directory the trip's relative paths resolve against.
     pub dir: String,
     pub files: Vec<String>,
@@ -51,8 +61,6 @@ pub struct Trip {
     /// Budgets for buying on the spot.
     pub spending: Vec<Spending>,
     pub overlays: Vec<LoadedOverlay>,
-    /// Shared `KeePass` vault for this trip, with `path` resolved relative to the site root.
-    pub vault: Option<TripVault>,
     /// On a `github` site: open to everyone.
     pub public: bool,
 }
@@ -328,16 +336,17 @@ pub fn load_site(files: &Files, site_path: &str) -> (Option<Site>, Vec<Diagnosti
         let path = join(site_dir, &entry.path);
         if let Some(mut trip) = load_trip(files, &path, &mut diagnostics) {
             trip.public = entry.public;
+            trip.listed.clone_from(&entry.path);
             trips.push(trip);
         }
     }
 
-    let vaults = site_file
-        .vaults
+    let secrets = site_file
+        .secrets
         .into_iter()
-        .map(|(id, mut v)| {
-            v.path = join(site_dir, &v.path);
-            (id, v)
+        .map(|mut source| {
+            source.kdbx = source.kdbx.map(|path| join(site_dir, &path));
+            source
         })
         .collect();
 
@@ -345,7 +354,7 @@ pub fn load_site(files: &Files, site_path: &str) -> (Option<Site>, Vec<Diagnosti
         metadata: site_file.metadata,
         access: site_file.access,
         source: site_file.source,
-        vaults,
+        secrets,
         trips,
     };
     (Some(site), diagnostics)
@@ -361,7 +370,7 @@ pub fn load_standalone_trip(files: &Files, path: &str) -> (Option<Site>, Vec<Dia
         },
         access: crate::model::SiteAccess::Public,
         source: None,
-        vaults: IndexMap::new(),
+        secrets: Vec::new(),
         trips: vec![trip],
     });
     (site, diagnostics)
@@ -437,6 +446,7 @@ fn load_trip(files: &Files, path: &str, diagnostics: &mut Vec<Diagnostic>) -> Op
     let slug = slug(&metadata.title);
     let mut trip = Trip {
         slug: slug.clone(),
+        listed: path.to_owned(),
         dir: dir.clone(),
         files: std::iter::once(main_path.clone())
             .chain(parts.iter().map(|(p, _)| p.clone()))
@@ -456,10 +466,6 @@ fn load_trip(files: &Files, path: &str, diagnostics: &mut Vec<Diagnostic>) -> Op
         packing: Vec::new(),
         spending: Vec::new(),
         overlays: Vec::new(),
-        vault: root.vault.clone().map(|mut v| {
-            v.path = join(&dir, &v.path);
-            v
-        }),
         public: false,
     };
 
@@ -480,13 +486,11 @@ fn load_trip(files: &Files, path: &str, diagnostics: &mut Vec<Diagnostic>) -> Op
         for (i, base) in doc.bases.iter_mut().enumerate() {
             base.source = at(&lines.bases, i);
         }
-        if doc.kind == TripKind::TripPart
-            && (doc.metadata.is_some() || doc.currency.is_some() || doc.vault.is_some())
-        {
+        if doc.kind == TripKind::TripPart && (doc.metadata.is_some() || doc.currency.is_some()) {
             diagnostics.push(
                 Diagnostic::error(
                     "trip.part",
-                    "`kind: TripPart` cannot set `metadata`, `currency` or `vault`",
+                    "`kind: TripPart` cannot set `metadata` or `currency`",
                 )
                 .in_file(file.clone())
                 .in_trip(&slug),

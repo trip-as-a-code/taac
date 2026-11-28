@@ -8,6 +8,7 @@ import {
   localizedText,
   normalise,
   sanitizeNext,
+  serverSecretsFor,
   splitLocale,
   tripOf,
   visibleTrips,
@@ -93,54 +94,48 @@ describe('manifest', () => {
     expect(localizedText(normalise({ title: 'Plain' }).title, 'ru')).toBe('Plain')
   })
 
-  it('enforces defense-in-depth access rules for personal and shared .kdbx vaults', () => {
+  it('hands each secret source to the people it serves', () => {
     const manifest = normalise({
       auth: 'github',
-      vaults: {
-        alex: { ownerLogins: ['Alex'] },
-        duo: { ownerLogins: ['Sam', 'Robin'] },
-      },
+      secrets: [
+        { id: 'duo', kdbx: true, trips: [], ownerLogins: ['Sam', 'Robin'], viewers: false },
+        { id: 'lisbon', kdbx: true, trips: ['lisbon'], ownerLogins: [], viewers: false },
+        { id: 'server', server: { dir: '/run/secrets/taac' }, trips: [], ownerLogins: [], viewers: true },
+      ],
       trips: {
         lisbon: {
           title: 'Lisbon',
-          public: false,
-          logins: ['alex', 'robin'],
-          roles: { alex: 'member', robin: 'viewer' },
-          vault: { share: true, viewers: false },
+          logins: ['alex', 'robin', 'sam'],
+          roles: { alex: 'member', robin: 'viewer', sam: 'member' },
+          secrets: { FLIGHT: ['alex', 'robin'], HOTEL: ['sam'] },
         },
-        tokyo: {
-          title: 'Tokyo',
-          public: false,
-          logins: ['alex', 'robin'],
-          roles: { alex: 'member', robin: 'viewer' },
-          vault: { share: false, viewers: true },
-        },
+        tokyo: { title: 'Tokyo', logins: ['robin'], roles: { robin: 'member' }, secrets: {} },
       },
       slugs: ['lisbon', 'tokyo'],
-      locales: ['en', 'ru'],
+      locales: ['en'],
       defaultLocale: 'en',
     })
 
-    // Personal and multi-owner sub-group vaults: only declared owners when signed in; never via share link or other members.
-    expect(decideVault('/vaults/alex.kdbx', 'alex', null, manifest)).toBe('open')
-    expect(decideVault('/vaults/alex.kdbx', 'robin', null, manifest)).toBe('forbidden')
-    expect(decideVault('/vaults/alex.kdbx', null, 'lisbon', manifest)).toBe('sign-in')
-    expect(decideVault('/vaults/duo.kdbx', 'sam', null, manifest)).toBe('open')
-    expect(decideVault('/vaults/duo.kdbx', 'robin', null, manifest)).toBe('open')
-    expect(decideVault('/vaults/duo.kdbx', 'alex', null, manifest)).toBe('forbidden')
-    expect(decideVault('/vaults/unknown.kdbx', 'alex', null, manifest)).toBe('forbidden')
+    // Owners only, on any trip they're members of; robin only views Lisbon but is a member of Tokyo.
+    expect(decideVault('/secrets/duo.kdbx', 'sam', manifest)).toBe('open')
+    expect(decideVault('/secrets/duo.kdbx', 'robin', manifest)).toBe('open')
+    expect(decideVault('/secrets/duo.kdbx', 'alex', manifest)).toBe('forbidden')
+    expect(decideVault('/secrets/duo.kdbx', null, manifest)).toBe('sign-in')
+    // A trip's vault: its members, not its viewers.
+    expect(decideVault('/secrets/lisbon.kdbx', 'alex', manifest)).toBe('open')
+    expect(decideVault('/secrets/lisbon.kdbx', 'robin', manifest)).toBe('forbidden')
+    // Server values aren't a file, and unknown ones don't exist.
+    expect(decideVault('/secrets/server.kdbx', 'alex', manifest)).toBe('forbidden')
+    expect(decideVault('/secrets/nope.kdbx', 'alex', manifest)).toBe('forbidden')
+    expect(decideVault('/trips/lisbon/', 'alex', manifest)).toBeNull()
 
-    // Shared trip vault with share: true, viewers: false.
-    expect(decideVault('/trips/lisbon/vault.kdbx', 'alex', null, manifest)).toBe('open')
-    expect(decideVault('/trips/lisbon/vault.kdbx', 'robin', null, manifest)).toBe('forbidden')
-    expect(decideVault('/trips/lisbon/vault.kdbx', null, 'lisbon', manifest)).toBe('open')
-    expect(decideVault('/trips/lisbon/vault.kdbx', null, 'tokyo', manifest)).toBe('sign-in')
-
-    // Shared trip vault with share: false, viewers: true.
-    expect(decideVault('/trips/tokyo/vault.kdbx', 'robin', null, manifest)).toBe('open')
-    expect(decideVault('/trips/tokyo/vault.kdbx', null, 'tokyo', manifest)).toBe('forbidden')
-
-    // Non-vault paths return null.
-    expect(decideVault('/trips/lisbon/itinerary/', 'alex', null, manifest)).toBeNull()
+    // The server's values: what belongs to your plans, viewers included here.
+    const names = (login: string | null) =>
+      serverSecretsFor('lisbon', login, manifest).map(({ source, names }) => [source.id, names])
+    expect(names('alex')).toEqual([['server', ['FLIGHT']]])
+    expect(names('robin')).toEqual([['server', ['FLIGHT']]])
+    expect(names('sam')).toEqual([['server', ['HOTEL']]])
+    expect(names(null)).toEqual([])
+    expect(names('stranger')).toEqual([])
   })
 })

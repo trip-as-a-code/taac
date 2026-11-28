@@ -28,4 +28,24 @@ makes it a good CI step.
 
 `build` writes, for each trip, a calendar (`.ics`), a map (`.geojson`), a [Beancount](https://beancount.github.io/)
 ledger and a Markdown itinerary, each for the whole trip and for every person and group. `--reveal` resolves
-`{ secret: NAME }` values from `.env`, `secrets.yaml` or the environment; keep its output to yourself.
+`{ secret: NAME }` values from the site's [secret sources](sites.md#secrets) in order, asking for each vault's password
+(or reading it from `--vault-password-env`), then from `.env`, `secrets.yaml` or the environment. A source it can't
+reach from your machine is skipped with a note. Keep its output to yourself.
+
+## Secrets
+
+`taac secret` fills the site's KeePass vaults without opening KeePass, each asking for the vault's password or reading
+it from `--password-env`:
+
+```bash
+taac secret init --vault alex-sam                      # create the vault's file
+taac secret fill --vault alex-sam                      # ask for each secret its trips name that it lacks
+taac secret set CASA_DOOR --vault alex-sam             # set one value (or pipe it in with --stdin)
+taac secret attach CASA_REF voucher.pdf --vault alex-sam
+taac secret link --vault alex-sam --to lisbon          # keep lisbon's password in it: one password opens both
+taac secret verify --vault alex-sam                    # fails when a secret is in no source at all
+taac secret list --vault alex-sam                      # what it keeps, values masked unless --reveal
+```
+
+`--vault` can be left out when the site has a single vault, `--site` points at a `site.yaml` other than the one in the
+current directory, and a vault with `owners` only asks for the secrets of their own plans.

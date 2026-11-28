@@ -1,10 +1,13 @@
 ---
+// The trip's secret sources for scripts/secrets, and the sheet that opens its
+// KeePass vaults. The lock only shows to people who may open one.
 import type { TripExport } from '@taac/core'
 
 import Icon from '@/components/Icon.astro'
 import type { I18n } from '@/i18n'
 import { site } from '@/lib/build'
-import type { VaultDescriptor } from '@/scripts/vault'
+import { memberNames } from '@/lib/trip'
+import type { SourceInfo } from '@/scripts/vault'
 
 interface Props {
   trip: TripExport
@@ -14,37 +17,47 @@ interface Props {
 const { trip, i18n } = Astro.props
 const { t } = i18n
 
-const vaults: VaultDescriptor[] = []
-if (trip.vault) {
-  vaults.push({
-    id: 'shared',
-    label: t('vault.shared'),
-    url: trip.vault.url,
-    kind: 'shared',
+const sources: SourceInfo[] = (site.site.secrets ?? [])
+  .filter((s) => s.trips.length === 0 || s.trips.includes(trip.slug))
+  .map((s) => {
+    const owners = trip.members.filter((m) => m.github && s.ownerLogins.includes(m.github.toLowerCase()))
+    const readers = trip.members.filter(
+      (m) =>
+        m.github &&
+        (m.role === 'member' || s.viewers) &&
+        (s.ownerLogins.length === 0 || s.ownerLogins.includes(m.github.toLowerCase())),
+    )
+    return {
+      id: s.id,
+      kind: s.kdbx ? 'kdbx' : 'server',
+      ...(s.kdbx ? { url: s.kdbx.url } : {}),
+      label: owners.length
+        ? t('vault.of', {
+            names: memberNames(
+              trip,
+              owners.map((m) => m.id),
+              t('party.and'),
+            ),
+          })
+        : s.trips.length
+          ? t('vault.trip')
+          : t('vault.shared'),
+      readers: readers.map((m) => m.github!.toLowerCase()),
+    }
   })
-}
-for (const v of site.site.vaults ?? []) {
-  vaults.push({
-    id: v.id,
-    label: t('vault.personal', { owner: v.owner }),
-    url: v.url,
-    kind: 'personal',
-    ownerLogins: v.ownerLogins,
-  })
-}
 ---
 
-{vaults.length > 0 && (
+{sources.length > 0 && (
   <div
     class="vault-control"
-    data-vault-control
-    data-trip-slug={trip.slug}
-    data-vaults={JSON.stringify(vaults)}
+    data-secrets-root
+    data-slug={trip.slug}
+    data-sources={JSON.stringify(sources)}
     data-locked-label={t('vault.locked')}
-    data-unlocked-label={t('vault.unlocked')}
-    data-wrong-password={t('vault.wrongPassword')}
+    data-open-label={t('vault.open')}
+    data-locked-hint={t('secret.lockedHint')}
   >
-    <button class="nav-icon-button vault-btn" type="button" data-vault-open title={t('vault.button')}>
+    <button class="nav-icon-button vault-btn" type="button" data-vault-open hidden title={t('vault.button')}>
       <Icon name="lock" size={19} class="icon-locked" />
       <Icon name="unlock" size={19} class="icon-unlocked" />
       <span class="visually-hidden">{t('vault.button')}</span>
@@ -62,39 +75,37 @@ for (const v of site.site.vaults ?? []) {
       </header>
       <p class="footnote secondary">{t('vault.lead')}</p>
 
+      <ul class="status-list footnote" data-vault-status />
+
       <form data-vault-form>
-        {vaults.length > 1 && (
-          <label class="field">
-            <span class="footnote secondary">{t('vault.select')}</span>
-            <select name="vault" data-vault-select>
-              {vaults.map((v) => (
-                <option value={v.id}>{v.label}</option>
-              ))}
-            </select>
-          </label>
-        )}
+        <label class="field">
+          <span class="footnote secondary">{t('vault.select')}</span>
+          <select name="vault" data-vault-select />
+        </label>
         <label class="field">
           <span class="footnote secondary">{t('vault.password')}</span>
           <input name="password" type="password" autocomplete="current-password" required />
         </label>
         <label class="check">
           <input name="remember" type="checkbox" />
-          <span class="footnote">{t('vault.remember')}</span>
+          <span class="footnote">
+            {t('vault.remember')}
+            <span class="secondary">{t('vault.rememberHint')}</span>
+          </span>
         </label>
-        <div class="actions">
-          <button class="button button-primary" type="submit">
-            <Icon name="unlock" size={16} />
-            {t('vault.unlock')}
-          </button>
-          <button class="button button-plain" type="button" data-vault-lock hidden>
-            <Icon name="lock" size={16} />
-            {t('vault.lock')}
-          </button>
-        </div>
-        <p class="footnote error" data-vault-error hidden />
+        <p class="footnote error" data-vault-error hidden>
+          {t('vault.wrongPassword')}
+        </p>
+        <button class="button button-primary" type="submit">
+          <Icon name="unlock" size={16} />
+          {t('vault.unlock')}
+        </button>
       </form>
 
-      <ul class="status-list footnote" data-vault-status />
+      <button class="button button-plain" type="button" data-vault-lock hidden>
+        <Icon name="lock" size={16} />
+        {t('vault.lock')}
+      </button>
     </dialog>
   </div>
 )}
@@ -153,9 +164,17 @@ for (const v of site.site.vaults ?? []) {
     margin: var(--space-4) 0;
   }
 
+  form[hidden] {
+    display: none;
+  }
+
   .field {
     display: grid;
     gap: 6px;
+  }
+
+  .field[hidden] {
+    display: none;
   }
 
   select,
@@ -171,15 +190,13 @@ for (const v of site.site.vaults ?? []) {
 
   .check {
     display: inline-flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
     cursor: pointer;
   }
 
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+  .check .secondary {
+    display: block;
   }
 
   .error {
@@ -190,10 +207,9 @@ for (const v of site.site.vaults ?? []) {
   .status-list {
     display: grid;
     gap: 6px;
-    margin: 0;
-    padding: var(--space-3) 0 0;
+    margin: var(--space-3) 0 0;
+    padding: 0;
     list-style: none;
-    border-top: 1px solid var(--separator);
     color: var(--label-secondary);
   }
 

@@ -61,17 +61,18 @@ function load(): { site: SiteExport; paths: string[] } {
   return { site: result.export, paths: result.paths }
 }
 
-/** Map from public URL path (`/vaults/<id>.kdbx` or `/trips/<slug>/vault.kdbx`) to source disk path. */
+/** Where the site serves each KeePass secret source (`/secrets/<id>.kdbx`), and the file on disk. */
 function vaultFiles(site: SiteExport): Map<string, string> {
   const base = dirname(sitePath())
-  const out = new Map<string, string>()
-  for (const v of site.site.vaults ?? []) {
-    out.set(v.url, resolve(base, v.path))
-  }
-  for (const t of site.trips) {
-    if (t.vault) out.set(t.vault.url, resolve(base, t.vault.path))
-  }
-  return out
+  return new Map(
+    (site.site.secrets ?? []).flatMap((s) => (s.kdbx ? [[s.kdbx.url, resolve(base, s.kdbx.path)] as const] : [])),
+  )
+}
+
+/** The site as pages get it: how the server reads its secrets stays with the server. */
+function forPages(site: SiteExport): SiteExport {
+  const secrets = site.site.secrets?.map(({ server, ...source }) => (server ? { ...source, server: {} } : source))
+  return secrets ? { ...site, site: { ...site.site, secrets } } : site
 }
 
 /** The data each page imports, as a virtual module so dev reloads it on change. */
@@ -129,7 +130,7 @@ function dataPlugin(onLoad: (site: SiteExport) => void): Plugin {
       watched = new Set([...paths.map((p) => resolve(p)), ...vaults.values()])
       server?.watcher.add([...watched, dirname(sitePath())])
       onLoad(site)
-      return `export default ${JSON.stringify(site)}`
+      return `export default ${JSON.stringify(forPages(site))}`
     },
   }
 }
@@ -153,7 +154,14 @@ export function taac(): AstroIntegration {
           // The login page localizes the site title itself.
           title: site.site.title,
           auth: site.site.access === 'github' ? 'github' : null,
-          vaults: Object.fromEntries((site.site.vaults ?? []).map((v) => [v.id, { ownerLogins: v.ownerLogins ?? [] }])),
+          secrets: (site.site.secrets ?? []).map((s) => ({
+            id: s.id,
+            kdbx: Boolean(s.kdbx),
+            ...(s.server ? { server: s.server } : {}),
+            trips: s.trips,
+            ownerLogins: s.ownerLogins,
+            viewers: s.viewers,
+          })),
           trips: Object.fromEntries(
             site.trips.map((t) => [
               t.slug,
@@ -164,7 +172,13 @@ export function taac(): AstroIntegration {
                 roles: Object.fromEntries(
                   t.members.flatMap((m) => (m.github ? [[m.github.toLowerCase(), m.role]] : [])),
                 ),
-                ...(t.vault ? { vault: { share: t.vault.share, viewers: t.vault.viewers } } : {}),
+                // Each secret's people, by username: the server hands it to them only.
+                secrets: Object.fromEntries(
+                  Object.entries(t.secrets ?? {}).map(([name, ids]) => [
+                    name,
+                    ids.flatMap((id) => t.members.find((m) => m.id === id)?.github?.toLowerCase() ?? []),
+                  ]),
+                ),
               },
             ]),
           ),
@@ -176,10 +190,10 @@ export function taac(): AstroIntegration {
         const out = fileURLToPath(new URL('_taac/access.json', dir))
         mkdirSync(dirname(out), { recursive: true })
         writeFileSync(out, JSON.stringify(access, null, 2))
-        // Copy configured KeePass (.kdbx) vaults into dist for static & server serving.
+        // KeePass files, still encrypted, served to the people they're for.
         for (const [urlPath, src] of vaultFiles(site)) {
           if (!existsSync(src)) {
-            logger.warn(`[taac] vault file not found: ${src}`)
+            logger.warn(`[taac] secret source file not found: ${src}`)
             continue
           }
           const dest = fileURLToPath(new URL(urlPath.replace(/^\//, ''), dir))
