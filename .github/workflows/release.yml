@@ -68,7 +68,7 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.tag }}
           persist-credentials: false
-      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
       - name: Install cross-compilation linker
         if: matrix.cross
         run: |
@@ -108,7 +108,7 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.tag }}
           persist-credentials: false
-      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       - name: Verify and export JSON Schemas
         run: |
@@ -206,7 +206,7 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.tag }}
           persist-credentials: false
-      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
       - name: Lint, package, and push OCI Helm chart
         env:
           VERSION: ${{ needs.resolve.outputs.version }}
@@ -230,7 +230,7 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.tag }}
           persist-credentials: false
-      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       - name: Publish taac-core and taac-cli to crates.io
         env:
