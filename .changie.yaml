@@ -26,3 +26,9 @@ newlines:
   afterKind: 1
   endOfVersion: 1
 envPrefix: CHANGIE_
+fragmentFileFormat: '{{.Kind | lower}}-{{.Custom.Slug}}'
+custom:
+  - key: Slug
+    label: File name (kebab-case, e.g. plugins)
+    type: string
+    minLength: 1

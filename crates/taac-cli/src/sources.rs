@@ -113,7 +113,6 @@ fn provider(provider: &SecretProvider, root: &Path) -> Option<Box<dyn Source>> {
 /// files and environment. A source that isn't available here (a path only
 /// the server has, a vault without its password) is skipped with a note.
 pub fn reveal(site: &Site, input: &Path, password_env: Option<&str>) -> SecretStore {
-    let root = crate::secret_cmd::input_root(input);
     let mut names: Vec<String> = site
         .trips
         .iter()
@@ -122,7 +121,33 @@ pub fn reveal(site: &Site, input: &Path, password_env: Option<&str>) -> SecretSt
         .collect();
     names.sort();
     names.dedup();
+    reveal_names(site, input, password_env, &names)
+}
 
+/// `names` alone, such as a plugin's API key, from the site's sources in
+/// order, asking for a vault's password only when the server sources and
+/// local files don't have them all.
+#[cfg(feature = "plugins")]
+pub fn named(
+    site: &Site,
+    input: &Path,
+    password_env: Option<&str>,
+    names: &[String],
+) -> SecretStore {
+    let store = besides_vaults(site, input, names);
+    if names.iter().all(|n| store.contains(n)) || !site.secrets.iter().any(|s| s.kdbx.is_some()) {
+        return store;
+    }
+    reveal_names(site, input, password_env, names)
+}
+
+fn reveal_names(
+    site: &Site,
+    input: &Path,
+    password_env: Option<&str>,
+    names: &[String],
+) -> SecretStore {
+    let root = crate::secret_cmd::input_root(input);
     let mut store = SecretStore::default();
     // Passwords that opened vaults keep for other vaults.
     let mut linked: HashMap<String, String> = HashMap::new();
@@ -137,7 +162,7 @@ pub fn reveal(site: &Site, input: &Path, password_env: Option<&str>) -> SecretSt
                 &mut found,
             ),
             (None, Some(server)) => match provider(server, &root) {
-                Some(source) => source.load(&names, &mut found),
+                Some(source) => source.load(names, &mut found),
                 None => Ok(()),
             },
             (None, None) => Ok(()),

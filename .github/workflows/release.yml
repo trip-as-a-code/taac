@@ -79,6 +79,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: cli-${{ matrix.target }}
+      - name: Bundle first-party plugins
+        run: task plugins
       - name: Build taac CLI
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc

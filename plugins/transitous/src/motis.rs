@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 use taac_plugin_api::{
-    Attribution, Capability, GeoPoint, LegPlace, PLUGIN_API_VERSION, PlanRouteRequest,
+    Attribution, Capability, FairUse, GeoPoint, LegPlace, PLUGIN_API_VERSION, PlanRouteRequest,
     PlanRouteResponse, PluginInfo, RouteLeg, RouteMode, RouteOption,
 };
 
@@ -35,6 +35,16 @@ pub fn plugin_info() -> PluginInfo {
         capabilities: vec![Capability::RoutePlan, Capability::RouteVerify],
         default_hosts: vec![DEFAULT_HOST.to_owned()],
         attribution: Some(attribution()),
+        // Transitous asks to be contacted before going over 720 `/plan` requests a day.
+        fair_use: vec![FairUse {
+            hosts: vec![DEFAULT_HOST.to_owned(), "staging.api.transitous.org".to_owned()],
+            per_day: 700,
+            warn_at: Some(500),
+            hint: Some(
+                "Transitous asks to be contacted above 720 requests a day: wait, or point `baseUrl` at your own MOTIS"
+                    .to_owned(),
+            ),
+        }],
     }
 }
 

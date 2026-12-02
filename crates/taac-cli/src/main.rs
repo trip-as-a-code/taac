@@ -1,12 +1,13 @@
 //! `taac`: validate trips, compile artifacts, export for the web, emit schemas.
 
 mod files;
+#[cfg(feature = "plugins")]
 mod route_cmd;
 mod secret_cmd;
 mod sources;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
@@ -36,12 +37,15 @@ enum Command {
         #[arg(long)]
         strict: bool,
         /// Also run online checks (e.g. route verification via configured Extism plugins).
+        #[cfg(feature = "plugins")]
         #[arg(long)]
         online: bool,
+        #[cfg(feature = "plugins")]
         #[command(flatten)]
         plugin_args: route_cmd::PluginArgs,
     },
     /// Plan and verify routes using Extism route-provider plugins.
+    #[cfg(feature = "plugins")]
     Route {
         #[command(subcommand)]
         action: route_cmd::RouteCommand,
@@ -95,17 +99,23 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Validate {
             path,
             strict,
+            #[cfg(feature = "plugins")]
             online,
+            #[cfg(feature = "plugins")]
             plugin_args,
         } => {
             let (files, key) = files::collect(&path)?;
+            #[cfg_attr(not(feature = "plugins"), allow(unused_mut))]
             let (site, mut diagnostics) = taac_core::load(&files, &key);
             report(&diagnostics);
+            #[cfg(feature = "plugins")]
             if online && let Some(ref loaded_site) = site {
                 let base_dir = if path.is_dir() {
                     path.clone()
                 } else {
-                    path.parent().unwrap_or(Path::new(".")).to_path_buf()
+                    path.parent()
+                        .unwrap_or(std::path::Path::new("."))
+                        .to_path_buf()
                 };
                 let online_diags =
                     route_cmd::run_online_check(loaded_site, &base_dir, None, None, &plugin_args)?;
@@ -121,6 +131,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
+        #[cfg(feature = "plugins")]
         Command::Route { action } => route_cmd::run(action),
         Command::Build {
             path,

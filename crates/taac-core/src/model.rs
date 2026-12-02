@@ -1537,16 +1537,27 @@ pub struct SecretProvider {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PluginConfig {
     /// Path to the compiled `.wasm` plugin file, relative to `site.yaml`.
-    pub path: String,
+    /// Without one, the plugin built into `taac` with this name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     /// Disable the plugin without removing its configuration (default: true).
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub enabled: bool,
     /// Hostnames the plugin is permitted to contact in the Extism sandbox.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_hosts: Vec<String>,
-    /// Key-value configuration passed to the plugin (e.g. `baseUrl`, `contact`).
+    /// Key-value configuration passed to the plugin (e.g. `baseUrl`, `contact`);
+    /// an API key can be `{ secret: NAME }`, read from the site's `secrets`.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    pub config: IndexMap<String, String>,
+    pub config: IndexMap<String, PluginValue>,
+}
+
+/// One plugin setting: written out, or a secret looked up like a trip's.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum PluginValue {
+    Text(String),
+    Secret(Secret),
 }
 
 fn default_true() -> bool {

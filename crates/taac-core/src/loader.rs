@@ -356,7 +356,7 @@ pub fn load_site(files: &Files, site_path: &str) -> (Option<Site>, Vec<Diagnosti
         .plugins
         .into_iter()
         .map(|(id, mut p)| {
-            p.path = join(site_dir, &p.path);
+            p.path = p.path.map(|path| join(site_dir, &path));
             (id, p)
         })
         .collect();
@@ -1064,6 +1064,38 @@ groups: [{ name: Duo, members: [a, B] }]
         assert_eq!(trip.party(&["a", "b"]).id, "duo");
         assert_eq!(trip.party(&["a", "b", "c"]).id, "everyone");
         assert_eq!(trip.party(&["a", "c"]).id, "a+c");
+    }
+
+    #[test]
+    fn plugins_are_bundled_or_found_next_to_the_site() {
+        let site_yaml = r"
+apiVersion: taac/v1alpha4
+kind: Site
+metadata: { title: S }
+plugins:
+  transitous: { config: { contact: alex@example.org } }
+  mine: { path: plugins/mine.wasm, config: { apiKey: { secret: MINE_KEY } } }
+trips: [{ path: a.yaml }]
+";
+        let trip = "apiVersion: taac/v1alpha4\nkind: Trip\nmetadata: { title: A, timezone: UTC }\nmembers: [{ name: A }]\n";
+        let fs = files(&[("sites/s/site.yaml", site_yaml), ("sites/s/a.yaml", trip)]);
+        let (site, diagnostics) = load_site(&fs, "sites/s/site.yaml");
+        let site = site.unwrap_or_else(|| panic!("{diagnostics:?}"));
+        assert_eq!(site.plugins["transitous"].path, None);
+        assert_eq!(
+            site.plugins["mine"].path.as_deref(),
+            Some("sites/s/plugins/mine.wasm")
+        );
+        assert_eq!(
+            site.plugins["mine"].config["apiKey"],
+            crate::model::PluginValue::Secret(crate::model::Secret {
+                secret: "MINE_KEY".into()
+            })
+        );
+        assert_eq!(
+            site.plugins["transitous"].config["contact"],
+            crate::model::PluginValue::Text("alex@example.org".into())
+        );
     }
 
     #[test]

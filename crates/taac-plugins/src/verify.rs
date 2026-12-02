@@ -8,7 +8,7 @@ use taac_plugin_api::{
     Attribution, GeoPoint, IssueSeverity, RouteMode, VerifyRouteRequest, VerifyStatus,
 };
 
-use crate::host::RoutePlugin;
+use crate::host::Plugin;
 use crate::yaml::render_alternative_fix_yaml;
 
 /// Summary of an online route verification run.
@@ -47,7 +47,7 @@ pub fn item_kind_to_route_mode(kind: ItemKind) -> Option<RouteMode> {
 /// Verify all eligible journey legs in `site` (optionally filtered to one trip slug and/or day).
 pub fn check_site(
     site: &Site,
-    plugin: &mut RoutePlugin,
+    plugin: &mut Plugin,
     trip_filter: Option<&str>,
     day_filter: Option<jiff::civil::Date>,
 ) -> Result<CheckSummary> {
@@ -56,7 +56,7 @@ pub fn check_site(
         ..CheckSummary::default()
     };
 
-    for trip in &site.trips {
+    'trips: for trip in &site.trips {
         if let Some(slug) = trip_filter
             && trip.slug != slug
         {
@@ -102,7 +102,26 @@ pub fn check_site(
                 duration_tolerance_pct: 50,
             };
 
-            let resp = plugin.verify_route(&req)?;
+            // A provider that's down or out of budget is a warning: the
+            // offline checks still count, and later legs would fail the same way.
+            let resp = match plugin.verify_route(&req) {
+                Ok(resp) => resp,
+                Err(err) => {
+                    summary.diagnostics.push(
+                        Diagnostic::warning(
+                            "route.unavailable",
+                            format!(
+                                "couldn't check routes with `{}`, so the rest weren't checked: {err:#}",
+                                plugin.info().name
+                            ),
+                        )
+                        .in_trip(&trip.slug)
+                        .at_item(&item.title),
+                    );
+                    summary.warnings += 1;
+                    break 'trips;
+                }
+            };
             summary.checked += 1;
             if let Some(attr) = resp.attribution {
                 summary.attribution = Some(attr);
