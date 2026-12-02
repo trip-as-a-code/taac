@@ -1,29 +1,28 @@
 # Plugins
 
-The `taac` CLI supports sandboxed WebAssembly plugins powered by [Extism](https://extism.org). Offline builds,
-`taac validate` (without `--online`), and the static website (`taac-wasm`) never load plugins or make network calls.
+The `taac` CLI runs sandboxed WebAssembly plugins through [Extism](https://extism.org) for what needs the network,
+like checking a train against today's timetable. Offline builds, `taac validate` without `--online` and the website
+(`taac-wasm`) never load plugins or make network calls.
+
+A plugin says what it offers (`route.plan`, `route.verify`) and the CLI picks one by that: `--plugin` when given, then
+the first enabled plugin in `site.yaml` that offers it, then the plugins built into `taac`. Building the CLI with
+`--no-default-features` leaves the plugin runtime out entirely.
 
 ## Transitous Route Provider
 
-`plugins/transitous` is the first official plugin. It connects to the [Transitous API](https://transitous.org/api/)
-(powered by MOTIS 2) to:
+`plugins/transitous` connects to the [Transitous API](https://transitous.org/api/) (MOTIS 2) to:
 
 - **Plan routes** (`taac route plan`) and print ready-to-paste `taac/v1alpha4` YAML (`places:` and `itinerary:`).
 - **Verify scheduled legs** (`taac route check` and `taac validate --online`): checks that a connection exists at the
   declared time, compares duration, matches `transport.carrier` and `transport.number`, handles far-future dates
   outside GTFS coverage gracefully, and suggests alternative departures when a route has changed.
 
-### Building the Plugin
+It's built into release binaries, so it works without any configuration. Building `taac` from source, run
+`task plugins` before `cargo build` to bundle it; the compiled plugin lands in `crates/taac-plugins/bundled/`.
 
-```bash
-task plugins
-```
+## Configuring Plugins in `site.yaml`
 
-This compiles `plugins/transitous` to `wasm32-unknown-unknown` and places the binary at `plugins/dist/transitous.wasm`.
-
-### Configuring Plugins in `site.yaml`
-
-You can declare plugins in `site.yaml` (optional; CLI flags like `--plugin` work without modifying `site.yaml`):
+A plugin without `path` is the built-in one of that name, so this only adds a contact to Transitous's requests:
 
 ```yaml
 apiVersion: taac/v1alpha4
@@ -32,19 +31,29 @@ metadata:
   title: Our trips
 plugins:
   transitous:
-    path: ../../plugins/dist/transitous.wasm
-    allowedHosts:
-      - api.transitous.org
     config:
-      # Optional: append your contact info to the User-Agent header
+      # Optional: appended to the User-Agent header
       contact: you@example.org
-      # Optional: point to a self-hosted MOTIS instance or staging
+      # Optional: a self-hosted MOTIS instance or staging; the sandbox follows it
       # baseUrl: https://staging.api.transitous.org/api
+  # A plugin of your own, next to site.yaml, with an API key from the site's secrets.
+  my-routes:
+    path: plugins/my-routes.wasm
+    allowedHosts: [api.example.com]
+    config:
+      apiKey: { secret: MY_ROUTES_KEY }
 trips:
   - path: trips/lisbon.yaml
 ```
 
-### Usage Examples
+- `allowedHosts`: the only hosts the plugin may reach. Without it, the host of `baseUrl` when that's set, otherwise
+  the hosts the plugin asks for. Wildcards (`*`) are rejected.
+- `config`: settings passed to the plugin. A value can be `{ secret: NAME }`, looked up in the site's
+  [secret sources](sites.md#secrets) like a trip's secrets, so keys stay out of `site.yaml`; a vault asks for its
+  password, or reads it from `--vault-password-env`.
+- `enabled: false` turns a plugin off without removing it, built-in ones included.
+
+## Usage Examples
 
 Plan a route using place names from a trip (or raw `lat,lon` coordinates):
 
@@ -68,21 +77,30 @@ Run both offline validation and online route verification together:
 taac validate examples/demo/site.yaml --online
 ```
 
-## Transitous Terms of Use & Fair-Use Safeguards
+When the provider can't be reached or the request budget runs out, the check stops with a `route.unavailable` warning
+instead of failing, so the offline results still count.
+
+## Request Limits
+
+- Responses are cached locally for 24 hours (`$XDG_CACHE_HOME/taac/plugins` or `~/.cache/taac/plugins`).
+- Live requests are paced (250 ms apart) and capped per run (`--max-requests`, default `50`).
+- A plugin can declare daily limits for the services it calls (`fairUse` in its `taac_plugin_info`), which the CLI
+  keeps over a rolling 24 hours on this machine.
+- Every request sends `User-Agent: taac/<version> (+https://github.com/trip-as-a-code/taac)`, plus `contact` when set.
+
+## Transitous Terms of Use
 
 The public Transitous service (`https://api.transitous.org/api/`) is community-run for **free, open-source,
-non-commercial** projects. To stay compliant:
+non-commercial** projects:
 
-- **Non-commercial use only**: Do not point commercial deployments at `api.transitous.org`. Set `config.baseUrl` (or
+- **Non-commercial use only**: don't point commercial deployments at `api.transitous.org`. Set `config.baseUrl` (or
   `--base-url`) to your own MOTIS instance instead.
-- **Mandatory `User-Agent`**: `taac` automatically sends `taac/<version> (+https://github.com/trip-as-a-code/taac)` on
-  every request; you can append your own contact via `--contact` or `config.contact`.
-- **Attribution**: Every CLI invocation prints attribution linking to
+- **Attribution**: every command that uses it prints attribution linking to
   [Transitous Sources](https://transitous.org/sources/) (and OpenStreetMap).
-- **Resource protection**:
-  - Responses are cached locally for 24 hours (`$XDG_CACHE_HOME/taac/plugins` or `~/.cache/taac/plugins`).
-  - Live requests are paced (250 ms minimum spacing) and capped per run (`--max-requests`, default `50`).
-  - A rolling 24-hour counter warns at 500 requests and stops at 700 requests against `api.transitous.org` (below
-    Transitous's 720 requests / 24h coordination threshold).
-- **Sandbox**: Extism blocks all network access except hostnames explicitly listed in `allowedHosts` (wildcards `*`
-  are rejected).
+- **Fair use**: the plugin warns at 500 requests in 24 hours and stops at 700, below the 720 a day above which
+  Transitous asks to be contacted first.
+
+## Writing a Plugin
+
+A plugin is any Extism module that exports `taac_plugin_info` and the functions for what it offers, speaking the JSON
+types in `crates/taac-plugin-api` (`taac-plugin/v1`). `plugins/transitous` is a complete example in Rust.

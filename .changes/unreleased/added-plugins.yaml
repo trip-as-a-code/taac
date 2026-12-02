@@ -1,0 +1,3 @@
+kind: Added
+body: 'Plugins for the CLI, sandboxed in WebAssembly: `taac route plan`, `taac route check` and `taac validate --online` check and plan journeys against public transport timetables through the built-in Transitous plugin, and sites can add their own plugins under `plugins:`, with API keys kept in the site''s secrets.'
+time: 2026-11-28T11:51:00+02:00

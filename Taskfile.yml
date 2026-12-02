@@ -37,7 +37,7 @@ tasks:
       - cargo build --release -p taac-cli
 
   plugins:
-    desc: Build Extism WebAssembly plugins into plugins/dist
+    desc: Build the first-party Extism plugins the CLI bundles
     sources:
       - crates/taac-plugin-api/**/*.rs
       - crates/taac-plugin-api/Cargo.toml
@@ -45,11 +45,10 @@ tasks:
       - plugins/transitous/Cargo.toml
       - plugins/transitous/Cargo.lock
     generates:
-      - plugins/dist/transitous.wasm
+      - crates/taac-plugins/bundled/transitous.wasm
     cmds:
       - cargo build --manifest-path plugins/transitous/Cargo.toml --target wasm32-unknown-unknown --release --locked
-      - mkdir -p plugins/dist
-      - cp plugins/transitous/target/wasm32-unknown-unknown/release/taac_plugin_transitous.wasm plugins/dist/transitous.wasm
+      - cp plugins/transitous/target/wasm32-unknown-unknown/release/taac_plugin_transitous.wasm crates/taac-plugins/bundled/transitous.wasm
 
   plugins:fmt:
     desc: Check Rust formatting for plugins
@@ -87,6 +86,7 @@ tasks:
     desc: Lint Rust with clippy (warnings are errors)
     cmds:
       - cargo clippy --all-targets --locked -- -D warnings
+      - cargo clippy -p taac-cli --no-default-features --all-targets --locked -- -D warnings
 
   rust:test:
     desc: Run the Rust test suite

@@ -5,11 +5,13 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use extism::{Manifest, Plugin, Wasm};
+use extism::{Manifest, Wasm};
 use indexmap::IndexMap;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use taac_plugin_api::{
-    FN_PLUGIN_INFO, FN_ROUTE_PLAN, FN_ROUTE_VERIFY, PLUGIN_API_VERSION, PlanRouteRequest,
-    PlanRouteResponse, PluginInfo, VerifyRouteRequest, VerifyRouteResponse,
+    Capability, FN_PLUGIN_INFO, PLUGIN_API_VERSION, PlanRouteRequest, PlanRouteResponse,
+    PluginInfo, VerifyRouteRequest, VerifyRouteResponse,
 };
 
 use crate::cache::{
@@ -18,12 +20,39 @@ use crate::cache::{
 
 const TAAC_REPO_URL: &str = "https://github.com/trip-as-a-code/taac";
 
-/// Options for loading an Extism route plugin.
+/// Where a plugin's code comes from.
+#[derive(Debug, Clone)]
+pub enum PluginWasm {
+    /// A `.wasm` file on disk.
+    File(PathBuf),
+    /// A plugin built into this `taac` (see [`crate::bundled`]).
+    Bundled(&'static str, &'static [u8]),
+}
+
+impl PluginWasm {
+    fn label(&self) -> String {
+        match self {
+            Self::File(path) => path.display().to_string(),
+            Self::Bundled(name, _) => format!("bundled plugin `{name}`"),
+        }
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>> {
+        match self {
+            Self::File(path) => {
+                fs::read(path).with_context(|| format!("reading plugin {}", path.display()))
+            }
+            Self::Bundled(_, bytes) => Ok(bytes.to_vec()),
+        }
+    }
+}
+
+/// Options for loading an Extism plugin.
 #[derive(Debug, Clone)]
 pub struct PluginLoadOptions {
-    pub wasm_path: PathBuf,
-    /// Hostnames permitted in the Extism sandbox. Empty means use the plugin's
-    /// declared `default_hosts` (never `*`).
+    pub wasm: PluginWasm,
+    /// Hostnames permitted in the Extism sandbox. Empty means the host of
+    /// `baseUrl` when it's set, otherwise the plugin's `default_hosts` (never `*`).
     pub allowed_hosts: Vec<String>,
     /// Key-value configuration passed into the plugin manifest.
     pub config: IndexMap<String, String>,
@@ -36,9 +65,9 @@ pub struct PluginLoadOptions {
 }
 
 impl PluginLoadOptions {
-    pub fn from_wasm(wasm_path: PathBuf) -> Self {
+    pub fn new(wasm: PluginWasm) -> Self {
         Self {
-            wasm_path,
+            wasm,
             allowed_hosts: Vec::new(),
             config: IndexMap::new(),
             cache_dir: None,
@@ -48,36 +77,35 @@ impl PluginLoadOptions {
             timeout_secs: 30,
         }
     }
+
+    pub fn from_wasm(wasm_path: PathBuf) -> Self {
+        Self::new(PluginWasm::File(wasm_path))
+    }
 }
 
-/// Loaded and sandboxed Extism route-provider plugin.
-pub struct RoutePlugin {
+/// A loaded and sandboxed Extism plugin, called by capability.
+pub struct Plugin {
     info: PluginInfo,
-    plugin: Plugin,
+    runtime: extism::Plugin,
     primary_host: String,
     cache: ResponseCache,
     budget: RequestBudget,
     cache_hits: usize,
 }
 
-impl RoutePlugin {
-    /// Load a `.wasm` plugin from disk, verify its `taac_plugin_info` metadata
-    /// with zero network access first, and then initialize the sandboxed runtime.
-    pub fn load(opts: &PluginLoadOptions) -> Result<Self> {
-        let bytes = fs::read(&opts.wasm_path)
-            .with_context(|| format!("reading plugin {}", opts.wasm_path.display()))?;
-
-        // Step 1: Discovery with NO allowed hosts (pure metadata call).
-        let probe_manifest =
-            Manifest::new([Wasm::data(bytes.clone())]).with_timeout(Duration::from_secs(5));
-        let mut probe = Plugin::new(&probe_manifest, [], false)
-            .with_context(|| format!("instantiating plugin {}", opts.wasm_path.display()))?;
+impl Plugin {
+    /// Read a plugin's `taac_plugin_info` with zero network access, without
+    /// setting it up to run.
+    pub fn probe(wasm: &PluginWasm) -> Result<PluginInfo> {
+        let manifest =
+            Manifest::new([Wasm::data(wasm.bytes()?)]).with_timeout(Duration::from_secs(5));
+        let mut probe = extism::Plugin::new(&manifest, [], false)
+            .with_context(|| format!("instantiating {}", wasm.label()))?;
         let raw_info: String = probe
             .call(FN_PLUGIN_INFO, "")
-            .with_context(|| format!("calling {FN_PLUGIN_INFO} on {}", opts.wasm_path.display()))?;
+            .with_context(|| format!("calling {FN_PLUGIN_INFO} on {}", wasm.label()))?;
         let info: PluginInfo = serde_json::from_str(&raw_info)
             .with_context(|| format!("parsing {FN_PLUGIN_INFO} response"))?;
-
         if info.api_version != PLUGIN_API_VERSION {
             bail!(
                 "plugin `{}` uses unsupported API version `{}` (expected `{PLUGIN_API_VERSION}`)",
@@ -85,12 +113,21 @@ impl RoutePlugin {
                 info.api_version
             );
         }
+        Ok(info)
+    }
 
-        // Step 2: Determine sandbox host allowlist (never permit wildcards).
-        let allowed_hosts = if opts.allowed_hosts.is_empty() {
-            info.default_hosts.clone()
-        } else {
+    /// Load a plugin, verify its `taac_plugin_info` metadata with zero network
+    /// access first, and then initialize the sandboxed runtime.
+    pub fn load(opts: &PluginLoadOptions) -> Result<Self> {
+        let info = Self::probe(&opts.wasm)?;
+
+        // Never permit wildcards, and follow `baseUrl` rather than block it.
+        let allowed_hosts = if !opts.allowed_hosts.is_empty() {
             opts.allowed_hosts.clone()
+        } else if let Some(host) = extract_base_url_host(&opts.config) {
+            vec![host]
+        } else {
+            info.default_hosts.clone()
         };
         for host in &allowed_hosts {
             if host.trim() == "*" {
@@ -101,7 +138,6 @@ impl RoutePlugin {
             .or_else(|| allowed_hosts.first().cloned())
             .unwrap_or_else(|| "unknown".to_owned());
 
-        // Step 3: Build runtime manifest with ToS-compliant User-Agent and config.
         let mut runtime_config = opts.config.clone();
         let user_agent = build_user_agent(opts.config.get("contact").map(String::as_str));
         runtime_config
@@ -114,14 +150,14 @@ impl RoutePlugin {
             .entry("now_unix".to_owned())
             .or_insert_with(|| now_unix_secs().to_string());
 
-        let mut manifest = Manifest::new([Wasm::data(bytes)])
+        let mut manifest = Manifest::new([Wasm::data(opts.wasm.bytes()?)])
             .with_timeout(Duration::from_secs(opts.timeout_secs.max(1)))
             .with_config(runtime_config.into_iter());
         for host in &allowed_hosts {
             manifest = manifest.with_allowed_host(host);
         }
 
-        let plugin = Plugin::new(&manifest, [], false)
+        let plugin = extism::Plugin::new(&manifest, [], false)
             .with_context(|| format!("initializing sandbox for plugin `{}`", info.name))?;
 
         let cache_dir = opts.cache_dir.clone().unwrap_or_else(default_cache_dir);
@@ -130,7 +166,7 @@ impl RoutePlugin {
 
         Ok(Self {
             info,
-            plugin,
+            runtime: plugin,
             primary_host,
             cache,
             budget,
@@ -142,6 +178,10 @@ impl RoutePlugin {
         &self.info
     }
 
+    pub fn supports(&self, capability: Capability) -> bool {
+        self.info.capabilities.contains(&capability)
+    }
+
     pub fn live_requests(&self) -> usize {
         self.budget.live_requests()
     }
@@ -150,52 +190,57 @@ impl RoutePlugin {
         self.cache_hits
     }
 
-    pub fn plan_route(&mut self, req: &PlanRouteRequest) -> Result<PlanRouteResponse> {
+    /// Call `capability` with `req`, from the cache when it has a fresh
+    /// answer, otherwise live within the request budget.
+    pub fn call<Req: Serialize, Resp: Serialize + DeserializeOwned>(
+        &mut self,
+        capability: Capability,
+        req: &Req,
+    ) -> Result<Resp> {
+        if !self.supports(capability) {
+            bail!(
+                "plugin `{}` doesn't offer `{}`",
+                self.info.name,
+                capability.as_str()
+            );
+        }
         let payload = serde_json::to_string(req)?;
-        let key = cache_key(&self.info.name, "plan", &payload);
-        if let Some(cached) = self.cache.get::<PlanRouteResponse>(&key) {
+        let key = cache_key(&self.info.name, capability.as_str(), &payload);
+        if let Some(cached) = self.cache.get::<Resp>(&key) {
             self.cache_hits += 1;
             return Ok(cached);
         }
 
-        if let Some(warning) = self.budget.acquire(&self.primary_host)? {
+        let limit = self.info.fair_use.iter().find(|f| {
+            f.hosts
+                .iter()
+                .any(|h| h.eq_ignore_ascii_case(&self.primary_host))
+        });
+        if let Some(warning) = self.budget.acquire(&self.primary_host, limit)? {
             eprintln!("{warning}");
         }
 
+        let export = capability.export();
         let raw: String = self
-            .plugin
-            .call(FN_ROUTE_PLAN, &payload)
-            .with_context(|| format!("calling {FN_ROUTE_PLAN} on plugin `{}`", self.info.name))?;
-        let resp: PlanRouteResponse = serde_json::from_str(&raw)
-            .with_context(|| format!("parsing {FN_ROUTE_PLAN} response"))?;
+            .runtime
+            .call(export, &payload)
+            .with_context(|| format!("calling {export} on plugin `{}`", self.info.name))?;
+        let resp: Resp =
+            serde_json::from_str(&raw).with_context(|| format!("parsing {export} response"))?;
         self.cache.put(&key, &resp);
         Ok(resp)
+    }
+
+    pub fn plan_route(&mut self, req: &PlanRouteRequest) -> Result<PlanRouteResponse> {
+        self.call(Capability::RoutePlan, req)
     }
 
     pub fn verify_route(&mut self, req: &VerifyRouteRequest) -> Result<VerifyRouteResponse> {
-        let payload = serde_json::to_string(req)?;
-        let key = cache_key(&self.info.name, "verify", &payload);
-        if let Some(cached) = self.cache.get::<VerifyRouteResponse>(&key) {
-            self.cache_hits += 1;
-            return Ok(cached);
-        }
-
-        if let Some(warning) = self.budget.acquire(&self.primary_host)? {
-            eprintln!("{warning}");
-        }
-
-        let raw: String = self
-            .plugin
-            .call(FN_ROUTE_VERIFY, &payload)
-            .with_context(|| format!("calling {FN_ROUTE_VERIFY} on plugin `{}`", self.info.name))?;
-        let resp: VerifyRouteResponse = serde_json::from_str(&raw)
-            .with_context(|| format!("parsing {FN_ROUTE_VERIFY} response"))?;
-        self.cache.put(&key, &resp);
-        Ok(resp)
+        self.call(Capability::RouteVerify, req)
     }
 }
 
-/// Build a Transitous-compliant `User-Agent` header containing app name, version, and contact.
+/// The `User-Agent` plugins send: app name, version, and an optional contact.
 pub fn build_user_agent(contact: Option<&str>) -> String {
     let version = env!("CARGO_PKG_VERSION");
     match contact.map(str::trim).filter(|c| !c.is_empty()) {
@@ -222,7 +267,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builds_compliant_user_agent() {
+    fn builds_user_agent() {
         let ua = build_user_agent(None);
         assert!(ua.starts_with("taac/"));
         assert!(ua.contains(TAAC_REPO_URL));

@@ -22,8 +22,14 @@ indexmap.workspace = true
 jiff.workspace = true
 serde_json.workspace = true
 taac-core = { workspace = true, features = ["kdbx"] }
-taac-plugin-api.workspace = true
-taac-plugins.workspace = true
+taac-plugin-api = { workspace = true, optional = true }
+taac-plugins = { workspace = true, optional = true }
+
+[features]
+default = ["plugins"]
+# Extism plugins (`taac route`, `taac validate --online`); off, the CLI
+# doesn't build the WebAssembly runtime at all.
+plugins = ["dep:taac-plugin-api", "dep:taac-plugins"]
 
 [lints]
 workspace = true

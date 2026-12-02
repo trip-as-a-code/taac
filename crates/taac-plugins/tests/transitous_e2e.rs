@@ -14,7 +14,7 @@ use indexmap::IndexMap;
 use taac_plugin_api::{
     Capability, GeoPoint, PlanRouteRequest, RouteMode, VerifyRouteRequest, VerifyStatus,
 };
-use taac_plugins::{PluginLoadOptions, RoutePlugin};
+use taac_plugins::{Plugin, PluginLoadOptions};
 
 const MOCK_PLAN_JSON: &str = r#"{
   "itineraries": [
@@ -48,7 +48,7 @@ fn wasm_path() -> PathBuf {
         .parent()
         .and_then(|p| p.parent())
         .expect("workspace root");
-    let dist = workspace_root.join("plugins/dist/transitous.wasm");
+    let dist = manifest_dir.join("bundled/transitous.wasm");
     if dist.is_file() {
         return dist;
     }
@@ -136,13 +136,13 @@ fn transitous_wasm_plan_verify_cache_and_sandbox() {
     config.insert("baseUrl".into(), server.base_url.clone());
     config.insert("contact".into(), "test@example.org".into());
 
+    // No `allowedHosts`: the sandbox follows `baseUrl`.
     let mut opts = PluginLoadOptions::from_wasm(path.clone());
-    opts.allowed_hosts = vec!["127.0.0.1".into()];
     opts.config = config.clone();
     opts.cache_dir = Some(cache_dir.clone());
     opts.min_delay_ms = 0;
 
-    let mut plugin = RoutePlugin::load(&opts).expect("load transitous plugin");
+    let mut plugin = Plugin::load(&opts).expect("load transitous plugin");
     assert_eq!(plugin.info().name, "transitous");
     assert!(plugin.info().capabilities.contains(&Capability::RoutePlan));
     assert!(
@@ -239,7 +239,7 @@ fn transitous_wasm_plan_verify_cache_and_sandbox() {
     blocked_opts.use_cache = false;
     blocked_opts.cache_dir = Some(cache_dir.clone());
     blocked_opts.min_delay_ms = 0;
-    let mut blocked = RoutePlugin::load(&blocked_opts).expect("load blocked plugin");
+    let mut blocked = Plugin::load(&blocked_opts).expect("load blocked plugin");
     let err = blocked.plan_route(&plan_req).unwrap_err();
     assert!(
         format!("{err:#}").to_lowercase().contains("not allowed")
@@ -247,5 +247,38 @@ fn transitous_wasm_plan_verify_cache_and_sandbox() {
         "expected sandbox host rejection error, got: {err:#}"
     );
 
+    let _ = std::fs::remove_dir_all(&cache_dir);
+}
+
+#[test]
+fn an_unreachable_provider_is_one_warning() {
+    let path = wasm_path();
+    let demo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo");
+    let files = ["site.yaml", "trips/lisbon.yaml"]
+        .into_iter()
+        .map(|f| {
+            let content = std::fs::read_to_string(demo.join(f)).expect("demo file");
+            (f.to_owned(), content)
+        })
+        .collect();
+    let (site, diagnostics) = taac_core::load(&files, "site.yaml");
+    let site = site.unwrap_or_else(|| panic!("{diagnostics:?}"));
+
+    let cache_dir =
+        std::env::temp_dir().join(format!("taac-plugin-unreachable-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&cache_dir);
+    let mut opts = PluginLoadOptions::from_wasm(path);
+    // Nothing listens on port 9; the sandbox follows `baseUrl` there.
+    opts.config
+        .insert("baseUrl".into(), "http://127.0.0.1:9/api".into());
+    opts.cache_dir = Some(cache_dir.clone());
+    opts.min_delay_ms = 0;
+    opts.timeout_secs = 5;
+    let mut plugin = Plugin::load(&opts).expect("load transitous plugin");
+
+    let summary = taac_plugins::check_site(&site, &mut plugin, None, None).expect("check");
+    let codes: Vec<_> = summary.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(codes, ["route.unavailable"], "{:?}", summary.diagnostics);
+    assert!(!summary.diagnostics[0].is_error());
     let _ = std::fs::remove_dir_all(&cache_dir);
 }
