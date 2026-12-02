@@ -251,8 +251,11 @@
       "type": "object",
       "properties": {
         "path": {
-          "description": "Path to the compiled `.wasm` plugin file, relative to `site.yaml`.",
-          "type": "string"
+          "description": "Path to the compiled `.wasm` plugin file, relative to `site.yaml`.\nWithout one, the plugin built into `taac` with this name.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "enabled": {
           "description": "Disable the plugin without removing its configuration (default: true).",
@@ -266,16 +269,38 @@
           }
         },
         "config": {
-          "description": "Key-value configuration passed to the plugin (e.g. `baseUrl`, `contact`).",
+          "description": "Key-value configuration passed to the plugin (e.g. `baseUrl`, `contact`);\nan API key can be `{ secret: NAME }`, read from the site's `secrets`.",
           "type": "object",
           "additionalProperties": {
-            "type": "string"
+            "$ref": "#/$defs/PluginValue"
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "PluginValue": {
+      "description": "One plugin setting: written out, or a secret looked up like a trip's.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/Secret"
+        }
+      ]
+    },
+    "Secret": {
+      "description": "A confidential value, named here and kept in one of the site's `secrets`\nsources, `.env`, `secrets.yaml` or the environment. Published builds only\never carry its name.",
+      "type": "object",
+      "properties": {
+        "secret": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$"
         }
       },
       "additionalProperties": false,
       "required": [
-        "path"
+        "secret"
       ]
     }
   }

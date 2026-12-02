@@ -8,14 +8,13 @@ use clap::{Args, Subcommand, ValueEnum};
 use indexmap::IndexMap;
 use taac_core::diagnostics::Diagnostic;
 use taac_core::loader::Site;
-use taac_core::model::Place;
-use taac_plugin_api::{Attribution, GeoPoint, PlanRouteRequest, RouteMode};
+use taac_core::model::{Place, PluginConfig, PluginValue};
+use taac_core::secrets::SecretStore;
+use taac_plugin_api::{Attribution, Capability, GeoPoint, PlanRouteRequest, RouteMode};
 use taac_plugins::yaml::render_route_option_yaml;
-use taac_plugins::{PluginLoadOptions, RoutePlugin, check_site};
+use taac_plugins::{Plugin, PluginLoadOptions, PluginWasm, bundled, check_site};
 
-use crate::files;
-
-const DEFAULT_PLUGIN_PATH: &str = "plugins/dist/transitous.wasm";
+use crate::{files, sources};
 
 #[derive(Subcommand)]
 pub enum RouteCommand {
@@ -73,9 +72,13 @@ pub enum RouteCommand {
 /// Shared plugin options for `route plan`, `route check`, and `validate --online`.
 #[derive(Args, Debug, Clone, Default)]
 pub struct PluginArgs {
-    /// Path to the compiled `.wasm` plugin (overrides `site.yaml` and default path).
+    /// Path to the compiled `.wasm` plugin (overrides `site.yaml` and the bundled ones).
     #[arg(long)]
     pub plugin: Option<PathBuf>,
+    /// Environment variable holding the password of a vault that keeps a
+    /// plugin's `{ secret: NAME }` settings (prompts otherwise).
+    #[arg(long)]
+    pub vault_password_env: Option<String>,
     /// Permitted hostnames for the Extism sandbox (repeatable).
     #[arg(long = "allow-host")]
     pub allow_hosts: Vec<String>,
@@ -137,8 +140,12 @@ pub fn run(action: RouteCommand) -> Result<ExitCode> {
                 .map(str::to_owned)
                 .collect();
 
-            let opts = resolve_plugin_options(site.as_ref(), &base_dir, &plugin_args)?;
-            let mut plugin = RoutePlugin::load(&opts)?;
+            let mut plugin = load_plugin(
+                site.as_ref(),
+                &base_dir,
+                &plugin_args,
+                Capability::RoutePlan,
+            )?;
             let req = PlanRouteRequest {
                 from: from_pt,
                 to: to_pt,
@@ -233,8 +240,7 @@ pub fn run_online_check(
     day_filter: Option<jiff::civil::Date>,
     plugin_args: &PluginArgs,
 ) -> Result<Vec<Diagnostic>> {
-    let opts = resolve_plugin_options(Some(site), base_dir, plugin_args)?;
-    let mut plugin = RoutePlugin::load(&opts)?;
+    let mut plugin = load_plugin(Some(site), base_dir, plugin_args, Capability::RouteVerify)?;
     let summary = check_site(site, &mut plugin, trip_filter, day_filter)?;
 
     for d in &summary.diagnostics {
@@ -262,40 +268,107 @@ pub fn run_online_check(
     Ok(summary.diagnostics)
 }
 
-fn resolve_plugin_options(
+/// The plugin to use for `capability`: `--plugin` when given, otherwise the
+/// first enabled plugin in `site.yaml` that offers it, then the bundled ones
+/// the site doesn't mention.
+fn load_plugin(
     site: Option<&Site>,
     base_dir: &Path,
     args: &PluginArgs,
-) -> Result<PluginLoadOptions> {
-    let mut opts = if let Some(path) = &args.plugin {
-        PluginLoadOptions::from_wasm(path.clone())
-    } else if let Some((_, cfg)) = site.and_then(|s| s.plugins.iter().find(|(_, p)| p.enabled)) {
-        let mut o = PluginLoadOptions::from_wasm(base_dir.join(&cfg.path));
-        o.allowed_hosts.clone_from(&cfg.allowed_hosts);
-        o.config.clone_from(&cfg.config);
-        o
+    capability: Capability,
+) -> Result<Plugin> {
+    let mut candidates = Vec::new();
+    if let Some(path) = &args.plugin {
+        candidates.push(PluginLoadOptions::from_wasm(path.clone()));
     } else {
-        let candidate = PathBuf::from(DEFAULT_PLUGIN_PATH);
-        if candidate.is_file() {
-            PluginLoadOptions::from_wasm(candidate)
-        } else {
-            bail!(
-                "no route plugin configured: pass `--plugin <path/to/plugin.wasm>`, declare `plugins:` in `site.yaml`, or build the default plugin with `task plugins`"
-            );
+        if let Some(site) = site {
+            for (id, cfg) in site.plugins.iter().filter(|(_, p)| p.enabled) {
+                candidates.push(site_plugin(site, base_dir, id, cfg, args)?);
+            }
         }
+        let mentioned = |name: &str| site.is_some_and(|s| s.plugins.contains_key(name));
+        candidates.extend(
+            bundled::all()
+                .into_iter()
+                .filter(|wasm| !matches!(wasm, PluginWasm::Bundled(name, _) if mentioned(name)))
+                .map(PluginLoadOptions::new),
+        );
+    }
+
+    for mut opts in candidates {
+        if !Plugin::probe(&opts.wasm)?
+            .capabilities
+            .contains(&capability)
+        {
+            continue;
+        }
+        if !args.allow_hosts.is_empty() {
+            opts.allowed_hosts.clone_from(&args.allow_hosts);
+        }
+        if let Some(base_url) = &args.base_url {
+            opts.config.insert("baseUrl".to_owned(), base_url.clone());
+        }
+        if let Some(contact) = &args.contact {
+            opts.config.insert("contact".to_owned(), contact.clone());
+        }
+        opts.use_cache = !args.no_cache;
+        opts.max_requests = args.max_requests;
+        return Plugin::load(&opts);
+    }
+    bail!(
+        "no plugin offers `{}`: pass `--plugin <path/to/plugin.wasm>`, declare one under `plugins:` in `site.yaml`, or, building taac from source, run `task plugins` first to bundle Transitous",
+        capability.as_str()
+    )
+}
+
+/// A `site.yaml` plugin, with its `{ secret: NAME }` settings filled in from
+/// the site's secret sources.
+fn site_plugin(
+    site: &Site,
+    base_dir: &Path,
+    id: &str,
+    cfg: &PluginConfig,
+    args: &PluginArgs,
+) -> Result<PluginLoadOptions> {
+    let wasm = match &cfg.path {
+        Some(path) => PluginWasm::File(base_dir.join(path)),
+        None => bundled::bundled(id).with_context(|| {
+            format!(
+                "plugin `{id}` has no `path`, and this taac doesn't bundle one by that name (building from source, run `task plugins` first)"
+            )
+        })?,
+    };
+    let names: Vec<String> = cfg
+        .config
+        .values()
+        .filter_map(|v| match v {
+            PluginValue::Secret(s) => Some(s.secret.clone()),
+            PluginValue::Text(_) => None,
+        })
+        .collect();
+    let store = if names.is_empty() {
+        SecretStore::default()
+    } else {
+        sources::named(site, base_dir, args.vault_password_env.as_deref(), &names)
     };
 
-    if !args.allow_hosts.is_empty() {
-        opts.allowed_hosts.clone_from(&args.allow_hosts);
+    let mut opts = PluginLoadOptions::new(wasm);
+    opts.allowed_hosts.clone_from(&cfg.allowed_hosts);
+    for (key, value) in &cfg.config {
+        let value = match value {
+            PluginValue::Text(text) => text.clone(),
+            PluginValue::Secret(secret) => store
+                .get(secret)
+                .with_context(|| {
+                    format!(
+                        "plugin `{id}`: no source has `{}` for `{key}`",
+                        secret.secret
+                    )
+                })?
+                .to_owned(),
+        };
+        opts.config.insert(key.clone(), value);
     }
-    if let Some(base_url) = &args.base_url {
-        opts.config.insert("baseUrl".to_owned(), base_url.clone());
-    }
-    if let Some(contact) = &args.contact {
-        opts.config.insert("contact".to_owned(), contact.clone());
-    }
-    opts.use_cache = !args.no_cache;
-    opts.max_requests = args.max_requests;
     Ok(opts)
 }
 

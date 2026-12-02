@@ -17,7 +17,7 @@ Prebuilt binaries for Linux and macOS come with each [release](https://github.co
 
 ```bash
 taac validate site.yaml            # or a single trip file or directory
-taac validate site.yaml --online   # also verify routes via configured Extism plugins
+taac validate site.yaml --online   # also verify routes online (Transitous is built in)
 taac route plan --from 38.7058,-9.1445 --to 38.6975,-9.2032 --time 2026-11-30T09:00:00+00:00
 taac route check site.yaml         # check scheduled transit/walk/ride legs online
 taac build site.yaml --out dist    # ICS, GeoJSON, Beancount and Markdown for each trip

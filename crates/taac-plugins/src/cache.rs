@@ -8,16 +8,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
+use taac_plugin_api::FairUse;
 
 /// Default cache TTL: 24 hours.
 pub const DEFAULT_TTL_SECS: u64 = 24 * 3600;
-
-/// Rolling 24h warning threshold for public Transitous endpoints.
-pub const TRANSITOUS_WARN_24H: usize = 500;
-
-/// Rolling 24h hard cap for public Transitous endpoints (Transitous asks for
-/// coordination above 720 `/plan` requests per 24h).
-pub const TRANSITOUS_MAX_24H: usize = 700;
 
 /// Resolve the default cache directory (`$XDG_CACHE_HOME/taac/plugins` or `~/.cache/taac/plugins`).
 pub fn default_cache_dir() -> PathBuf {
@@ -154,8 +148,9 @@ impl RequestBudget {
         self.run_count
     }
 
-    /// Check limits, apply inter-request pacing, and record a live request for `host`.
-    pub fn acquire(&mut self, host: &str) -> Result<Option<String>> {
+    /// Check limits, apply inter-request pacing, and record a live request for
+    /// `host`, keeping to `limit` when the plugin declared one for it.
+    pub fn acquire(&mut self, host: &str, limit: Option<&FairUse>) -> Result<Option<String>> {
         if self.run_count >= self.max_per_run {
             bail!(
                 "reached per-run live request limit ({}) for plugin calls; pass --max-requests to raise it or rely on cached responses",
@@ -164,27 +159,30 @@ impl RequestBudget {
         }
 
         let mut warning = None;
-        let is_public_transitous = host.eq_ignore_ascii_case("api.transitous.org")
-            || host.eq_ignore_ascii_case("staging.api.transitous.org");
-
         let now = now_unix_secs();
         let cutoff = now - 24 * 3600;
         let mut state = self.load_state();
         let timestamps = state.hosts.entry(host.to_ascii_lowercase()).or_default();
         timestamps.retain(|&ts| ts >= cutoff);
 
-        if is_public_transitous {
-            if timestamps.len() >= TRANSITOUS_MAX_24H {
+        if let Some(limit) = limit {
+            if timestamps.len() >= limit.per_day {
                 bail!(
-                    "24h fair-use safeguard reached for {host} ({} requests in the last 24h; Transitous requires prior coordination above 720/24h). Wait for the window to clear or configure a self-hosted MOTIS instance via `baseUrl`.",
-                    timestamps.len()
+                    "{} live requests made to {host} in the last 24h, the most allowed{}",
+                    timestamps.len(),
+                    limit
+                        .hint
+                        .as_ref()
+                        .map(|h| format!(": {h}"))
+                        .unwrap_or_default()
                 );
             }
-            if !self.warned_24h && timestamps.len() >= TRANSITOUS_WARN_24H {
+            if !self.warned_24h && limit.warn_at.is_some_and(|at| timestamps.len() >= at) {
                 self.warned_24h = true;
                 warning = Some(format!(
-                    "warning: {} live requests made to {host} in the last 24h (Transitous fair-use threshold is 720/24h)",
-                    timestamps.len()
+                    "warning: {} live requests made to {host} in the last 24h, of {} allowed",
+                    timestamps.len(),
+                    limit.per_day
                 ));
             }
         }
@@ -244,9 +242,35 @@ mod tests {
             std::env::temp_dir().join(format!("taac-budget-test-{}", now_unix_secs() ^ 0x1234));
         let _ = fs::remove_dir_all(&dir);
         let mut budget = RequestBudget::new(&dir, 2, 0);
-        assert!(budget.acquire("127.0.0.1").is_ok());
-        assert!(budget.acquire("127.0.0.1").is_ok());
-        assert!(budget.acquire("127.0.0.1").is_err());
+        assert!(budget.acquire("127.0.0.1", None).is_ok());
+        assert!(budget.acquire("127.0.0.1", None).is_ok());
+        assert!(budget.acquire("127.0.0.1", None).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn budget_keeps_to_the_plugins_daily_limit() {
+        let dir =
+            std::env::temp_dir().join(format!("taac-fair-use-test-{}", now_unix_secs() ^ 0x4321));
+        let _ = fs::remove_dir_all(&dir);
+        let limit = FairUse {
+            hosts: vec!["api.example".into()],
+            per_day: 2,
+            warn_at: Some(1),
+            hint: Some("use your own".into()),
+        };
+        let mut budget = RequestBudget::new(&dir, 10, 0);
+        assert_eq!(budget.acquire("api.example", Some(&limit)).unwrap(), None);
+        assert!(
+            budget
+                .acquire("api.example", Some(&limit))
+                .unwrap()
+                .is_some()
+        );
+        let refused = budget.acquire("api.example", Some(&limit)).unwrap_err();
+        assert!(refused.to_string().contains("use your own"));
+        // Other hosts aren't counted against it.
+        assert!(budget.acquire("other.example", None).is_ok());
         let _ = fs::remove_dir_all(&dir);
     }
 }

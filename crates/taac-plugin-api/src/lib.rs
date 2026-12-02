@@ -16,13 +16,49 @@ pub const FN_ROUTE_PLAN: &str = "taac_route_plan";
 /// Extism export name for route verification.
 pub const FN_ROUTE_VERIFY: &str = "taac_route_verify";
 
-/// Capabilities a plugin can advertise.
+/// Capabilities a plugin can advertise, each one an export the host calls
+/// with a JSON request and reads a JSON response from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum Capability {
     #[serde(rename = "route.plan")]
     RoutePlan,
     #[serde(rename = "route.verify")]
     RouteVerify,
+}
+
+impl Capability {
+    /// What the capability is called in `taac_plugin_info` and messages.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::RoutePlan => "route.plan",
+            Self::RouteVerify => "route.verify",
+        }
+    }
+
+    /// The Extism export the host calls for it.
+    pub fn export(self) -> &'static str {
+        match self {
+            Self::RoutePlan => FN_ROUTE_PLAN,
+            Self::RouteVerify => FN_ROUTE_VERIFY,
+        }
+    }
+}
+
+/// A limit the host keeps on the plugin's behalf for some hosts, such as a
+/// public API's fair-use policy, counted over a rolling 24 hours on this machine.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FairUse {
+    /// Hostnames the limit applies to.
+    pub hosts: Vec<String>,
+    /// Live requests allowed in 24 hours; the host refuses more.
+    pub per_day: usize,
+    /// Warn once this many have been made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warn_at: Option<usize>,
+    /// What to do instead once the limit is reached, shown with the refusal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 /// Attribution notice required by an upstream data or routing provider.
@@ -50,6 +86,9 @@ pub struct PluginInfo {
     pub default_hosts: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attribution: Option<Attribution>,
+    /// Limits for the services the plugin calls.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fair_use: Vec<FairUse>,
 }
 
 /// A geographic point with an optional human-readable name.
