@@ -170,11 +170,7 @@ impl RequestBudget {
                 bail!(
                     "{} live requests made to {host} in the last 24h, the most allowed{}",
                     timestamps.len(),
-                    limit
-                        .hint
-                        .as_ref()
-                        .map(|h| format!(": {h}"))
-                        .unwrap_or_default()
+                    limit.hint.as_ref().map_or_default(|h| format!(": {h}"))
                 );
             }
             if !self.warned_24h && limit.warn_at.is_some_and(|at| timestamps.len() >= at) {
