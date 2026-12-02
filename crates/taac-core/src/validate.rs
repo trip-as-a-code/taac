@@ -1046,7 +1046,7 @@ impl Validator<'_> {
             let offset = TimeZone::get(&trip.metadata.timezone)
                 .ok()
                 .and_then(|tz| {
-                    tz.to_ambiguous_zoned(b.from.at(8, 0, 0, 0))
+                    tz.to_ambiguous_zoned_datetime(b.from.at(8, 0, 0, 0))
                         .compatible()
                         .ok()
                 })

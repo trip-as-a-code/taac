@@ -52,7 +52,7 @@ pub fn parse_time(value: &str) -> Option<Time> {
 
 fn at(tz: &TimeZone, date: Date, time: Time) -> Option<Timestamp> {
     // A gap (DST spring-forward) takes the earliest valid instant.
-    tz.to_ambiguous_zoned(date.to_datetime(time))
+    tz.to_ambiguous_zoned_datetime(date.to_datetime(time))
         .compatible()
         .ok()
         .map(|z| z.timestamp())

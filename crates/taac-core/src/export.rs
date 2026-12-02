@@ -1057,15 +1057,15 @@ fn day_blockers(trip: &Trip, date: Date) -> Vec<DayBlocker> {
     trip.blockers
         .iter()
         .flat_map(|b| crate::blockers::occurrences(trip, b))
-        .filter(|o| o.start.to_zoned(tz.clone()).date() == date)
+        .filter(|o| o.start.to_zoned_datetime(tz.clone()).date() == date)
         .map(|o| {
             let members: Vec<String> = trip
                 .who(o.blocker.who.as_deref())
                 .into_iter()
                 .map(str::to_owned)
                 .collect();
-            let start = o.start.to_zoned(tz.clone());
-            let end = o.end.to_zoned(tz.clone());
+            let start = o.start.to_zoned_datetime(tz.clone());
+            let end = o.end.to_zoned_datetime(tz.clone());
             DayBlocker {
                 id: o.blocker.id.clone(),
                 party: party_of(trip, &members),
