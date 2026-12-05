@@ -135,7 +135,10 @@ pub fn load_staged_diff(path: &Path) -> Result<StagedCheck> {
         let is_yaml = Path::new(line)
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml"));
-        under_prefix && is_yaml && !line.split('/').any(|seg| seg == "overlays")
+        let ignored = line.split('/').any(|seg| {
+            seg.starts_with('.') || seg == "overlays" || seg == "node_modules" || seg == "target"
+        });
+        under_prefix && is_yaml && !ignored
     });
     if !has_staged_yaml {
         return Ok(StagedCheck::NoChanges);
@@ -223,11 +226,7 @@ fn collect_from_git(
         for trip in &site.trips {
             let trip_key = join(parent(key), &trip.path);
             let trip_repo_path = join_repo(site_prefix, &trip_key);
-            if let Ok(trip_content) = git_show(repo_root, rev, &trip_repo_path) {
-                files.insert(trip_key, trip_content);
-            } else {
-                load_git_dir(repo_root, site_prefix, &trip_repo_path, rev, &mut files)?;
-            }
+            load_git_dir(repo_root, site_prefix, &trip_repo_path, rev, &mut files)?;
         }
     }
     files.insert(key.to_owned(), content);
@@ -348,5 +347,82 @@ itinerary:
 
         // Identical sites produce no changed legs.
         assert!(diff_legs(&head_site, Some(&head_site)).is_empty());
+    }
+
+    #[test]
+    fn load_staged_diff_handles_directory_trips_and_ignores_hidden_yaml() {
+        let dir = std::env::temp_dir().join(format!("taac-staged-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("trips/demo")).unwrap();
+        fs::create_dir_all(dir.join(".trunk")).unwrap();
+
+        let git = |args: &[&str]| {
+            let status = Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?} failed");
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["config", "commit.gpgsign", "false"]);
+
+        fs::write(
+            dir.join("site.yaml"),
+            "apiVersion: taac/v1alpha4\nkind: Site\nmetadata:\n  title: Test\ntrips:\n  - path: trips/demo\n",
+        )
+        .unwrap();
+        let trip_yaml = r"apiVersion: taac/v1alpha4
+kind: Trip
+metadata:
+  title: Demo
+  timezone: Asia/Tokyo
+members:
+  - { name: Alex }
+places:
+  A: { geo: [35.68, 139.76] }
+  B: { geo: [35.69, 139.77] }
+itinerary:
+  - kind: train
+    title: Leg 1
+    who: [everyone]
+    start: '2026-12-19T10:00:00+09:00'
+    end: '2026-12-19T10:15:00+09:00'
+    places: [A, B]
+  - kind: walk
+    title: Leg 2
+    who: [everyone]
+    start: '2026-12-19T10:15:00+09:00'
+    end: '2026-12-19T10:25:00+09:00'
+    places: [B, A]
+";
+        fs::write(dir.join("trips/demo/trip.yaml"), trip_yaml).unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "init"]);
+
+        // Staging an unrelated hidden YAML file (.trunk/trunk.yaml) must be a no-op.
+        fs::write(dir.join(".trunk/trunk.yaml"), "version: 0.1\n").unwrap();
+        git(&["add", ".trunk/trunk.yaml"]);
+        assert!(matches!(
+            load_staged_diff(&dir.join("site.yaml")).unwrap(),
+            StagedCheck::NoChanges
+        ));
+
+        // Staging a change to one leg must detect only that single leg against HEAD.
+        fs::write(
+            dir.join("trips/demo/trip.yaml"),
+            trip_yaml.replace("10:00:00", "11:00:00"),
+        )
+        .unwrap();
+        git(&["add", "trips/demo/trip.yaml"]);
+        match load_staged_diff(&dir.join("site.yaml")).unwrap() {
+            StagedCheck::Changed { changed_legs, .. } => assert_eq!(changed_legs.len(), 1),
+            StagedCheck::NoChanges => panic!("expected 1 changed leg"),
+        }
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
