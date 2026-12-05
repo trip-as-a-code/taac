@@ -92,13 +92,16 @@ pub fn collect_secret_refs(trip: &Trip) -> Vec<SecretUsage> {
     let owned = |ids: Vec<&str>| ids.into_iter().map(str::to_owned).collect::<Vec<_>>();
     for item in &trip.itinerary {
         let members = owned(trip.participants(item));
-        if let Some(booking) = &item.booking {
-            booking_refs(&mut out, booking, &item.title, "booking", &members);
-        }
-        for (i, reservation) in item.bookings.iter().enumerate() {
-            let members = owned(trip.who(reservation.who.as_deref()));
-            let at = format!("bookings[{i}]");
-            booking_refs(&mut out, &reservation.booking(), &item.title, &at, &members);
+        if item.bookings.is_empty() {
+            if let Some(booking) = &item.booking {
+                booking_refs(&mut out, booking, &item.title, "booking", &members);
+            }
+        } else {
+            for (i, reservation) in item.bookings.iter().enumerate() {
+                let members = owned(trip.who(reservation.who.as_deref()));
+                let at = format!("bookings[{i}]");
+                booking_refs(&mut out, &reservation.booking(), &item.title, &at, &members);
+            }
         }
         for contact in &item.contacts {
             for (secret, what) in [(&contact.phone, "phone"), (&contact.email, "email")] {
@@ -254,6 +257,44 @@ ideas:
                 ),
                 ("DESK", &SecretUsageKind::Value, &a[..]),
                 ("MUSEUM", &SecretUsageKind::Value, &b[..]),
+            ]
+        );
+    }
+
+    #[test]
+    fn collects_multi_booking_secrets_per_reservation_without_leaking_summary() {
+        let trip = "
+apiVersion: taac/v1alpha4
+kind: Trip
+metadata: { title: t, timezone: Asia/Tokyo }
+members:
+  - { name: a }
+  - { name: b }
+itinerary:
+  - title: shared flight
+    kind: flight
+    start: 2027-01-01T10:00:00+09:00
+    end: 2027-01-01T11:00:00+09:00
+    who: [everyone]
+    bookings:
+      - { who: [a], status: booked, reference: { secret: A_PNR } }
+      - { who: [b], status: booked, reference: { secret: B_PNR } }
+";
+        let files: Files = [("trip.yaml".to_owned(), trip.to_owned())].into();
+        let (site, diagnostics) = load_standalone_trip(&files, "trip.yaml");
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let refs = collect_secret_refs(&site.unwrap().trips[0]);
+        let seen: Vec<(&str, &str, &[String])> = refs
+            .iter()
+            .map(|r| (r.secret.as_str(), r.context.as_str(), r.members.as_slice()))
+            .collect();
+        let a = ["a".to_owned()];
+        let b = ["b".to_owned()];
+        assert_eq!(
+            seen,
+            [
+                ("A_PNR", "bookings[0].reference", &a[..]),
+                ("B_PNR", "bookings[1].reference", &b[..]),
             ]
         );
     }
