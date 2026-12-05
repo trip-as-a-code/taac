@@ -19,15 +19,17 @@ interface Props {
   /** Language of the trip's own text, when it differs from the UI. */
   contentLang?: string
   wide?: boolean
+  /** Shown the same in every language, so it never moves to another one. */
+  anyLang?: boolean
 }
 
-const { lang = localeFromParam(undefined), title, description, navTitle, back, wide } = Astro.props
+const { lang = localeFromParam(undefined), title, description, navTitle, back, wide, anyLang } = Astro.props
 const siteTitle = localized(site.site.title, lang)
 const pageTitle = title ? `${title} · ${siteTitle}` : siteTitle
 ---
 
 <!doctype html>
-<html lang={lang} data-build={buildId} data-theme="dark">
+<html lang={lang} data-build={buildId} data-theme="dark" data-any-lang={anyLang ? '' : undefined}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -97,6 +99,7 @@ const pageTitle = title ? `${title} · ${siteTitle}` : siteTitle
       ;(() => {
         try {
           if (/(?:^|; )taac_signed_in=1/.test(document.cookie)) return
+          if (document.documentElement.hasAttribute('data-any-lang')) return
           const saved = document.cookie.match(/(?:^|; )taac_lang=(\w+)/)?.[1] ?? localStorage.getItem('taac_lang')
           const path = location.pathname
           const prefixed = /^\/ru(\/|$)/.test(path)
@@ -114,7 +117,7 @@ const pageTitle = title ? `${title} · ${siteTitle}` : siteTitle
       {lang === 'ru' ? 'Перейти к содержимому' : 'Skip to content'}
     </a>
     <PushPrompt lang={lang} />
-    <NavBar lang={lang} title={navTitle} back={back}>
+    <NavBar lang={lang} title={navTitle} back={back} anyLang={anyLang}>
       <slot name="nav" slot="tools" />
     </NavBar>
     <main id="main" class:list={{ wide }}>
