@@ -1,0 +1,3 @@
+kind: Fixed
+body: Stopped the 404 page from reloading in a loop for accounts set to a non-default language, which caused the notification bell to flicker.
+time: 2026-12-05T16:05:00.000000000+02:00

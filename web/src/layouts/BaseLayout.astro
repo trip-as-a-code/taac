@@ -19,9 +19,11 @@ interface Props {
   /** Language of the trip's own text, when it differs from the UI. */
   contentLang?: string
   wide?: boolean
+  /** False on pages that have no per-locale version (the static 404). */
+  langSwitch?: boolean
 }
 
-const { lang = localeFromParam(undefined), title, description, navTitle, back, wide } = Astro.props
+const { lang = localeFromParam(undefined), title, description, navTitle, back, wide, langSwitch = true } = Astro.props
 const siteTitle = localized(site.site.title, lang)
 const pageTitle = title ? `${title} · ${siteTitle}` : siteTitle
 ---
@@ -90,7 +92,7 @@ const pageTitle = title ? `${title} · ${siteTitle}` : siteTitle
         document.addEventListener('astro:after-swap', apply)
       })()
     </script>
-    <script is:inline>
+    {langSwitch && <script is:inline>
       // Without the server (plain `astro dev`/static hosting) honour a
       // remembered language here. Signed in, the server already serves the
       // account's language and this browser keeps none of its own.
@@ -106,7 +108,7 @@ const pageTitle = title ? `${title} · ${siteTitle}` : siteTitle
           // Storage or cookies blocked: stay on the default locale.
         }
       })()
-    </script>
+    </script>}
     <ClientRouter fallback="swap" />
   </head>
   <body>
@@ -114,7 +116,7 @@ const pageTitle = title ? `${title} · ${siteTitle}` : siteTitle
       {lang === 'ru' ? 'Перейти к содержимому' : 'Skip to content'}
     </a>
     <PushPrompt lang={lang} />
-    <NavBar lang={lang} title={navTitle} back={back}>
+    <NavBar lang={lang} title={navTitle} back={back} langSwitch={langSwitch}>
       <slot name="nav" slot="tools" />
     </NavBar>
     <main id="main" class:list={{ wide }}>

@@ -144,13 +144,16 @@ async function saveLanguage(lang: string): Promise<void> {
  * and a page in another (one kept offline, say) moves to the account's.
  */
 async function followAccountLanguage() {
+  // Pages without a per-locale version (like the bilingual 404) never redirect or set the account's language.
+  if (!document.querySelector('[data-set-lang]')) return
   const session = await me()
   if (!session?.login) return
   const here = document.documentElement.lang
   if (session.lang === null) return void saveLanguage(here)
   if (session.lang === here) return
   const there = document.querySelector<HTMLAnchorElement>(`[data-set-lang="${session.lang}"]`)
-  if (there) location.replace(there.href + location.search + location.hash)
+  if (there && new URL(there.href).pathname !== location.pathname)
+    location.replace(there.href + location.search + location.hash)
 }
 
 function forgetOfflineCopiesOnLogout() {

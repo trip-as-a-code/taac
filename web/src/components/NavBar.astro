@@ -8,9 +8,11 @@ interface Props {
   lang: Locale
   title?: string
   back?: { href: string; label: string }
+  /** False on pages that have no per-locale version (the static 404). */
+  langSwitch?: boolean
 }
 
-const { lang, title, back } = Astro.props
+const { lang, title, back, langSwitch = true } = Astro.props
 const { t, path } = useI18n(lang)
 const pathname = Astro.url.pathname
 ---
@@ -50,20 +52,22 @@ const pathname = Astro.url.pathname
       <div class="nav-menu" id="nav-menu" data-nav-menu>
         {/* Display settings for the page: a trip puts its currency here. */}
         <slot name="tools" />
-        <nav class="lang" aria-label={t('nav.language')}>
-          {locales.map((l) => (
-            <a
-              href={switchLocalePath(pathname, l)}
-              hreflang={l}
-              lang={l}
-              data-set-lang={l}
-              aria-current={l === lang ? 'true' : undefined}
-              title={localeNames[l]}
-            >
-              {l.toUpperCase()}
-            </a>
-          ))}
-        </nav>
+        {langSwitch && (
+          <nav class="lang" aria-label={t('nav.language')}>
+            {locales.map((l) => (
+              <a
+                href={switchLocalePath(pathname, l)}
+                hreflang={l}
+                lang={l}
+                data-set-lang={l}
+                aria-current={l === lang ? 'true' : undefined}
+                title={localeNames[l]}
+              >
+                {l.toUpperCase()}
+              </a>
+            ))}
+          </nav>
+        )}
         <button class="nav-icon-button theme" type="button" data-theme-toggle title={t('nav.theme')}>
           <Icon name="moon" size={19} class="to-dark" />
           <Icon name="sun" size={19} class="to-light" />
