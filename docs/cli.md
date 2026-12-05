@@ -52,4 +52,6 @@ taac secret list --vault alex-sam                      # what it keeps, values m
 ```
 
 `--vault` can be left out when the site has a single vault, `--site` points at a `site.yaml` other than the one in the
-current directory, and a vault with `owners` only asks for the secrets of their own plans.
+current directory, and `fill` / `verify` match each secret to the broadest vault whose `owners` are all on that plan (so
+personal secrets aren't prompted for a shared vault, and shared secrets aren't duplicated in personal vaults when a shared
+vault covers them).
