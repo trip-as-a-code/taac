@@ -7,13 +7,16 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand, ValueEnum};
 use indexmap::IndexMap;
 use taac_core::diagnostics::Diagnostic;
-use taac_core::loader::Site;
-use taac_core::model::{Place, PluginConfig, PluginValue};
+use taac_core::loader::{Site, Trip};
+use taac_core::model::{Item, Place, PluginConfig, PluginValue};
 use taac_core::secrets::SecretStore;
 use taac_plugin_api::{Attribution, Capability, GeoPoint, PlanRouteRequest, RouteMode};
 use taac_plugins::yaml::render_route_option_yaml;
-use taac_plugins::{Plugin, PluginLoadOptions, PluginWasm, bundled, check_site};
+use taac_plugins::{
+    Plugin, PluginLoadOptions, PluginWasm, bundled, check_site_with_filter, is_mismatch_code,
+};
 
+use crate::staged::{StagedCheck, leg_key, load_staged_diff};
 use crate::{files, sources};
 
 #[derive(Subcommand)]
@@ -61,9 +64,15 @@ pub enum RouteCommand {
         /// Only check legs on a specific day (`YYYY-MM-DD`).
         #[arg(long)]
         day: Option<String>,
+        /// Only check transport legs added or modified in the git staging area (for pre-commit hooks).
+        #[arg(long)]
+        staged: bool,
         /// Fail on warnings too.
         #[arg(long)]
         strict: bool,
+        /// Fail on schedule/duration/carrier/number mismatches, but allow `not_found`, `unavailable`, and `out_of_coverage`.
+        #[arg(long)]
+        fail_on_mismatch: bool,
         #[command(flatten)]
         plugin_args: PluginArgs,
     },
@@ -195,7 +204,9 @@ pub fn run(action: RouteCommand) -> Result<ExitCode> {
             path,
             trip,
             day,
+            staged,
             strict,
+            fail_on_mismatch,
             plugin_args,
         } => {
             let day_filter = day
@@ -203,30 +214,49 @@ pub fn run(action: RouteCommand) -> Result<ExitCode> {
                 .map(str::parse::<jiff::civil::Date>)
                 .transpose()
                 .context("parsing --day (expected YYYY-MM-DD)")?;
-            let (files, key) = files::collect(&path)?;
-            let (site, offline_diags) = taac_core::load(&files, &key);
-            let Some(site) = site else {
-                for d in &offline_diags {
-                    eprintln!("{d}");
-                }
-                bail!("could not load site/trip at {}", path.display());
-            };
-
             let base_dir = if path.is_dir() {
                 path.clone()
             } else {
                 path.parent().unwrap_or(Path::new(".")).to_path_buf()
             };
 
-            let diagnostics =
-                run_online_check(&site, &base_dir, trip.as_deref(), day_filter, &plugin_args)?;
+            let diagnostics = if staged {
+                match load_staged_diff(&path)? {
+                    StagedCheck::NoChanges => return Ok(ExitCode::SUCCESS),
+                    StagedCheck::Changed { site, changed_legs } => run_online_check_filtered(
+                        &site,
+                        &base_dir,
+                        trip.as_deref(),
+                        day_filter,
+                        &plugin_args,
+                        |t, item| leg_key(t, item).is_some_and(|k| changed_legs.contains(&k)),
+                    )?,
+                }
+            } else {
+                let (files, key) = files::collect(&path)?;
+                let (site, offline_diags) = taac_core::load(&files, &key);
+                let Some(site) = site else {
+                    for d in &offline_diags {
+                        eprintln!("{d}");
+                    }
+                    bail!("could not load site/trip at {}", path.display());
+                };
+                run_online_check(&site, &base_dir, trip.as_deref(), day_filter, &plugin_args)?
+            };
+
             let errors = diagnostics.iter().filter(|d| d.is_error()).count();
             let warnings = diagnostics.len() - errors;
-            Ok(if errors > 0 || (strict && warnings > 0) {
-                ExitCode::FAILURE
-            } else {
-                ExitCode::SUCCESS
-            })
+            let mismatches = diagnostics
+                .iter()
+                .filter(|d| is_mismatch_code(d.code))
+                .count();
+            Ok(
+                if errors > 0 || (strict && warnings > 0) || (fail_on_mismatch && mismatches > 0) {
+                    ExitCode::FAILURE
+                } else {
+                    ExitCode::SUCCESS
+                },
+            )
         }
     }
 }
@@ -240,8 +270,29 @@ pub fn run_online_check(
     day_filter: Option<jiff::civil::Date>,
     plugin_args: &PluginArgs,
 ) -> Result<Vec<Diagnostic>> {
+    run_online_check_filtered(
+        site,
+        base_dir,
+        trip_filter,
+        day_filter,
+        plugin_args,
+        |_, _| true,
+    )
+}
+
+fn run_online_check_filtered<F>(
+    site: &Site,
+    base_dir: &Path,
+    trip_filter: Option<&str>,
+    day_filter: Option<jiff::civil::Date>,
+    plugin_args: &PluginArgs,
+    include_item: F,
+) -> Result<Vec<Diagnostic>>
+where
+    F: FnMut(&Trip, &Item) -> bool,
+{
     let mut plugin = load_plugin(Some(site), base_dir, plugin_args, Capability::RouteVerify)?;
-    let summary = check_site(site, &mut plugin, trip_filter, day_filter)?;
+    let summary = check_site_with_filter(site, &mut plugin, trip_filter, day_filter, include_item)?;
 
     for d in &summary.diagnostics {
         eprintln!("{d}");

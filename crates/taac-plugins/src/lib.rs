@@ -11,4 +11,6 @@ pub mod verify;
 pub mod yaml;
 
 pub use host::{Plugin, PluginLoadOptions, PluginWasm};
-pub use verify::{CheckSummary, check_site};
+pub use verify::{
+    CheckSummary, check_site, check_site_with_filter, is_mismatch_code, item_kind_to_route_mode,
+};

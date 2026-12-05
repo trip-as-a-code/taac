@@ -5,6 +5,8 @@ mod files;
 mod route_cmd;
 mod secret_cmd;
 mod sources;
+#[cfg(feature = "plugins")]
+mod staged;
 
 use std::fs;
 use std::path::PathBuf;

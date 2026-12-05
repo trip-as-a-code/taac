@@ -2,8 +2,8 @@
 
 use anyhow::Result;
 use taac_core::diagnostics::Diagnostic;
-use taac_core::loader::Site;
-use taac_core::model::ItemKind;
+use taac_core::loader::{Site, Trip};
+use taac_core::model::{Item, ItemKind};
 use taac_plugin_api::{
     Attribution, GeoPoint, IssueSeverity, RouteMode, VerifyRouteRequest, VerifyStatus,
 };
@@ -44,6 +44,20 @@ pub fn item_kind_to_route_mode(kind: ItemKind) -> Option<RouteMode> {
     }
 }
 
+/// Diagnostic codes indicating an actual mismatch between the declared leg and
+/// the route provider's timetable/estimate (as opposed to missing coverage or
+/// provider unavailability). Codes this host doesn't know (`route.verify`) can
+/// be anything, informational ones included, so they don't count.
+pub fn is_mismatch_code(code: &str) -> bool {
+    matches!(
+        code,
+        "route.schedule_mismatch"
+            | "route.duration_mismatch"
+            | "route.carrier_mismatch"
+            | "route.number_mismatch"
+    )
+}
+
 /// Verify all eligible journey legs in `site` (optionally filtered to one trip slug and/or day).
 pub fn check_site(
     site: &Site,
@@ -51,6 +65,20 @@ pub fn check_site(
     trip_filter: Option<&str>,
     day_filter: Option<jiff::civil::Date>,
 ) -> Result<CheckSummary> {
+    check_site_with_filter(site, plugin, trip_filter, day_filter, |_, _| true)
+}
+
+/// Verify eligible journey legs in `site`, keeping only items accepted by `include_item`.
+pub fn check_site_with_filter<F>(
+    site: &Site,
+    plugin: &mut Plugin,
+    trip_filter: Option<&str>,
+    day_filter: Option<jiff::civil::Date>,
+    mut include_item: F,
+) -> Result<CheckSummary>
+where
+    F: FnMut(&Trip, &Item) -> bool,
+{
     let mut summary = CheckSummary {
         attribution: plugin.info().attribution.clone(),
         ..CheckSummary::default()
@@ -67,6 +95,9 @@ pub fn check_site(
             if let Some(day) = day_filter
                 && item.day() != day
             {
+                continue;
+            }
+            if !include_item(trip, item) {
                 continue;
             }
             let Some(kind) = item_kind_to_route_mode(item.kind) else {
