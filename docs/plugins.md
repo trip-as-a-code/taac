@@ -71,6 +71,15 @@ Check all scheduled transit/walk/ride legs in a site or trip (optionally filtere
 taac route check examples/demo/site.yaml
 ```
 
+Check only the legs added or changed in the git index, as a pre-commit hook would. A leg counts as changed when its
+times, carrier, number or the coordinates of its places differ from `HEAD`. `--fail-on-mismatch` exits non-zero when the
+timetable disagrees on schedule, duration, carrier or number, while a leg Transitous doesn't cover or a provider that
+can't be reached stays a warning:
+
+```bash
+taac route check site.yaml --staged --fail-on-mismatch
+```
+
 Run both offline validation and online route verification together:
 
 ```bash
