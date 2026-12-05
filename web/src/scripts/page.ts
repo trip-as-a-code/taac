@@ -148,9 +148,11 @@ async function followAccountLanguage() {
   const session = await me()
   if (!session?.login) return
   const root = document.documentElement
-  if (session.lang === null) return void saveLanguage(root.lang)
+  const anyLang = root.hasAttribute('data-any-lang')
+  // A page in every language says nothing about the one this account reads.
+  if (session.lang === null) return anyLang ? undefined : void saveLanguage(root.lang)
   const there = accountLanguageTarget(
-    { lang: root.lang, anyLang: root.hasAttribute('data-any-lang'), href: location.href },
+    { lang: root.lang, anyLang, href: location.href },
     session.lang,
     document.querySelector<HTMLAnchorElement>(`[data-set-lang="${session.lang}"]`)?.href,
   )

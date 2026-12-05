@@ -117,7 +117,7 @@ const pageTitle = title ? `${title} · ${siteTitle}` : siteTitle
       {lang === 'ru' ? 'Перейти к содержимому' : 'Skip to content'}
     </a>
     <PushPrompt lang={lang} />
-    <NavBar lang={lang} title={navTitle} back={back}>
+    <NavBar lang={lang} title={navTitle} back={back} anyLang={anyLang}>
       <slot name="nav" slot="tools" />
     </NavBar>
     <main id="main" class:list={{ wide }}>
