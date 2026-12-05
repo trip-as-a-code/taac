@@ -14,6 +14,7 @@ import { setupShare } from '@/scripts/share'
 import { setupPhotos } from '@/scripts/photo'
 import { setupTooltips } from '@/scripts/tooltip'
 import { forgetSecrets, setupSecrets } from '@/scripts/secrets'
+import { accountLanguageTarget } from '@/scripts/language'
 
 const LANG_COOKIE = 'taac_lang'
 let once = false
@@ -146,11 +147,14 @@ async function saveLanguage(lang: string): Promise<void> {
 async function followAccountLanguage() {
   const session = await me()
   if (!session?.login) return
-  const here = document.documentElement.lang
-  if (session.lang === null) return void saveLanguage(here)
-  if (session.lang === here) return
-  const there = document.querySelector<HTMLAnchorElement>(`[data-set-lang="${session.lang}"]`)
-  if (there) location.replace(there.href + location.search + location.hash)
+  const root = document.documentElement
+  if (session.lang === null) return void saveLanguage(root.lang)
+  const there = accountLanguageTarget(
+    { lang: root.lang, anyLang: root.hasAttribute('data-any-lang'), href: location.href },
+    session.lang,
+    document.querySelector<HTMLAnchorElement>(`[data-set-lang="${session.lang}"]`)?.href,
+  )
+  if (there) location.replace(there + location.search + location.hash)
 }
 
 function forgetOfflineCopiesOnLogout() {
