@@ -46,7 +46,8 @@ pub fn item_kind_to_route_mode(kind: ItemKind) -> Option<RouteMode> {
 
 /// Diagnostic codes indicating an actual mismatch between the declared leg and
 /// the route provider's timetable/estimate (as opposed to missing coverage or
-/// provider unavailability).
+/// provider unavailability). Codes this host doesn't know (`route.verify`) can
+/// be anything, informational ones included, so they don't count.
 pub fn is_mismatch_code(code: &str) -> bool {
     matches!(
         code,
@@ -54,7 +55,6 @@ pub fn is_mismatch_code(code: &str) -> bool {
             | "route.duration_mismatch"
             | "route.carrier_mismatch"
             | "route.number_mismatch"
-            | "route.verify"
     )
 }
 
