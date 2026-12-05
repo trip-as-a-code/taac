@@ -416,10 +416,19 @@ fn verify(at: &Target) -> Result<ExitCode> {
     let wanted: Vec<String> = usages.iter().map(|(_, u)| u.secret.clone()).collect();
     // A value the server or the local files have is there too; files only come from vaults.
     let elsewhere = crate::sources::besides_vaults(&vault.site, &at.site, &wanted);
+    // Per-person values may sit in a narrower vault than `fill` asks for, so
+    // only an entry none of its people's plans name counts as unused.
     let named: HashSet<String> = vault
         .trips()
-        .flat_map(collect_secret_refs)
-        .map(|u| u.secret)
+        .flat_map(|trip| {
+            let audience = vault_audience(&vault.source, trip);
+            collect_secret_refs(trip)
+                .into_iter()
+                .filter(move |u| {
+                    u.members.is_empty() || u.members.iter().any(|m| audience.contains(m.as_str()))
+                })
+                .map(|u| u.secret)
+        })
         .collect();
     let mut missing = 0usize;
     for (trip, usage) in usages {
@@ -445,7 +454,10 @@ fn verify(at: &Target) -> Result<ExitCode> {
     }
     for entry in kdbx::list_entries(&db) {
         if !entry.title.starts_with(kdbx::VAULT_LINK_PREFIX) && !named.contains(&entry.title) {
-            eprintln!("unused: {} (no trip names it)", entry.title);
+            eprintln!(
+                "unused: {} (no plan of this vault's people names it)",
+                entry.title
+            );
         }
     }
     if missing > 0 {
@@ -496,12 +508,16 @@ fn vault_audience<'a>(source: &SecretSource, trip: &'a Trip) -> HashSet<&'a str>
 /// Whether a vault with `self_audience` should hold a secret used by
 /// `usage_members`, given all `kdbx` vaults serving the same trip.
 ///
-/// 1. Prefer vaults whose audience is a non-empty subset of `usage_members`
-///    (so no non-participant can decrypt the secret), picking maximal ones so
-///    a shared vault claims shared secrets instead of every member's vault.
-/// 2. If no vault is a subset (e.g. a single trip-wide vault with a solo
-///    plan), fall back to minimal vaults covering all of `usage_members`.
-/// 3. Otherwise fall back to any vault overlapping `usage_members`.
+/// Each member of the plan gets the secret in the vaults they can open:
+///
+/// 1. those whose audience is a subset of `usage_members` (no
+///    non-participant can open them), the broadest ones so a shared vault
+///    claims shared secrets instead of every member's own vault;
+/// 2. otherwise the narrowest ones that include them, such as a single
+///    trip-wide vault for a solo plan.
+///
+/// A vault holds the secret when it's picked for any member, so a member
+/// without a vault of their own still gets it in one they can open.
 fn vault_owns_usage(
     self_audience: &HashSet<&str>,
     all_audiences: &[HashSet<&str>],
@@ -515,25 +531,28 @@ fn vault_owns_usage(
         return true;
     }
 
-    let is_subset = |a: &HashSet<&str>| !a.is_empty() && a.is_subset(&members);
-    if all_audiences.iter().any(is_subset) {
-        return is_subset(self_audience)
-            && !all_audiences.iter().any(|other| {
-                is_subset(other)
-                    && self_audience.is_subset(other)
-                    && other.len() > self_audience.len()
-            });
-    }
-
-    let covers = |a: &HashSet<&str>| members.is_subset(a);
-    if all_audiences.iter().any(covers) {
-        return covers(self_audience)
-            && !all_audiences.iter().any(|other| {
-                covers(other) && other.is_subset(self_audience) && other.len() < self_audience.len()
-            });
-    }
-
-    !self_audience.is_disjoint(&members)
+    members
+        .iter()
+        .filter(|m| self_audience.contains(*m))
+        .any(|member| {
+            let theirs: Vec<&HashSet<&str>> = all_audiences
+                .iter()
+                .filter(|a| a.contains(member))
+                .collect();
+            let is_subset = |a: &HashSet<&str>| a.is_subset(&members);
+            if theirs.iter().any(|a| is_subset(a)) {
+                is_subset(self_audience)
+                    && !theirs.iter().any(|other| {
+                        is_subset(other)
+                            && self_audience.is_subset(other)
+                            && other.len() > self_audience.len()
+                    })
+            } else {
+                !theirs.iter().any(|other| {
+                    other.is_subset(self_audience) && other.len() < self_audience.len()
+                })
+            }
+        })
 }
 
 #[cfg(test)]
@@ -609,6 +628,25 @@ mod tests {
         assert!(!vault_owns_usage(&common, &all, &alex_sam));
         assert!(vault_owns_usage(&alex, &all, &alex_sam));
         assert!(vault_owns_usage(&sam, &all, &alex_sam));
+    }
+
+    #[test]
+    fn member_without_a_vault_of_their_own_still_gets_one_they_can_open() {
+        let common = set(&["serpentiel", "meoweus", "rominf"]);
+        let rominf = set(&["rominf"]);
+        let couple = set(&["serpentiel", "meoweus"]);
+        let all = vec![common.clone(), rominf.clone(), couple.clone()];
+
+        // rominf has a vault of their own; serpentiel only shares the
+        // narrowest one they're in, rather than going without.
+        let pair = members(&["serpentiel", "rominf"]);
+        assert!(vault_owns_usage(&rominf, &all, &pair));
+        assert!(vault_owns_usage(&couple, &all, &pair));
+        assert!(!vault_owns_usage(&common, &all, &pair));
+
+        let common_only = vec![common.clone(), rominf.clone()];
+        assert!(vault_owns_usage(&common, &common_only, &pair));
+        assert!(vault_owns_usage(&rominf, &common_only, &pair));
     }
 
     #[test]
