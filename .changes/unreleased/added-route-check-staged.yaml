@@ -1,0 +1,3 @@
+kind: Added
+body: '`taac route check --staged` and `--fail-on-mismatch` for pre-commit hooks: checks only transport legs added or modified in the git staging area (including legs affected by place coordinate edits) and fails on timetable/duration/service mismatches while leaving missing coverage and provider errors as warnings.'
+time: 2026-12-05T20:33:00+02:00
