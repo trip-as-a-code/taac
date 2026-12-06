@@ -19,7 +19,7 @@ mod wasm {
         DEFAULT_BASE_URL, DEFAULT_PLAN_PATH, DEFAULT_USER_AGENT, MotisPlanResponse, build_plan_url,
         parse_plan_response, plugin_info,
     };
-    use crate::verify::verify_against_response;
+    use crate::verify::{search_time, verify_against_response};
 
     fn cfg(key: &str, default: &str) -> String {
         config::get(key)
@@ -78,7 +78,7 @@ mod wasm {
         let plan_req = PlanRouteRequest {
             from: req.from.clone(),
             to: req.to.clone(),
-            time: req.start.clone(),
+            time: search_time(&req.start, req.time_tolerance_mins),
             arrive_by: false,
             modes: vec![req.kind],
             num_itineraries: 5,

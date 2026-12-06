@@ -85,6 +85,37 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> Option<i64> {
     Some(era * 146_097 + doe - 719_468)
 }
 
+/// Howard Hinnant's days-from-civil: (year, month, day) for days since 1970-01-01.
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(month <= 2), month, day)
+}
+
+/// When to start looking for a declared leg: `tolerance_mins` before it, so a
+/// train leaving right on time isn't lost to the walk to its platform that
+/// starts every itinerary. Unparseable times are passed through.
+pub fn search_time(start: &str, tolerance_mins: u32) -> String {
+    let Some(unix) = parse_rfc3339_unix(start) else {
+        return start.to_owned();
+    };
+    let t = unix - i64::from(tolerance_mins) * 60;
+    let (year, month, day) = civil_from_days(t.div_euclid(86_400));
+    let secs = t.rem_euclid(86_400);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        secs / 3600,
+        secs / 60 % 60,
+        secs % 60
+    )
+}
+
 fn normalize_token(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_alphanumeric())
@@ -114,8 +145,15 @@ fn number_matches(declared: &str, option: &RouteOption) -> bool {
         leg.number.as_deref().is_some_and(|n| {
             let got = normalize_token(n);
             !got.is_empty() && (got == want || got.contains(&want) || want.contains(&got))
+                // `Hikari 709` against `ひかり709号`: the same train in another script.
+                || digits(n).is_some_and(|d| digits(declared) == Some(d))
         })
     })
+}
+
+fn digits(s: &str) -> Option<String> {
+    let d: String = s.chars().filter(char::is_ascii_digit).collect();
+    (!d.is_empty()).then_some(d)
 }
 
 fn mode_matches(declared: RouteMode, option: &RouteOption) -> bool {
@@ -501,5 +539,41 @@ mod tests {
         let result = verify_against_response(&empty, &req, Some(now));
         assert_eq!(result.status, VerifyStatus::OutOfCoverage);
         assert_eq!(result.issues[0].code, "route.out_of_coverage");
+    }
+
+    #[test]
+    fn searches_from_before_the_declared_departure() {
+        assert_eq!(
+            search_time("2026-12-20T11:46:00+09:00", 15),
+            "2026-12-20T02:31:00Z"
+        );
+        // Across midnight and a month boundary.
+        assert_eq!(
+            search_time("2027-01-01T00:05:00Z", 15),
+            "2026-12-31T23:50:00Z"
+        );
+        assert_eq!(search_time("not a time", 15), "not a time");
+    }
+
+    #[test]
+    fn matches_a_train_number_written_in_another_script() {
+        let mut req = sample_req();
+        req.number = Some("Hikari 709".to_owned());
+        let resp = sample_response(
+            "2026-11-30T09:05:00Z",
+            "2026-11-30T09:15:00Z",
+            600,
+            "CP - Comboios de Portugal",
+            "ひかり709号",
+        );
+        let result = verify_against_response(&resp, &req, None);
+        assert!(
+            !result
+                .issues
+                .iter()
+                .any(|i| i.code == "route.number_mismatch"),
+            "{:?}",
+            result.issues
+        );
     }
 }

@@ -1,0 +1,5 @@
+kind: Fixed
+body: >-
+  `taac route check` finds a train leaving right at the declared time, matches a train number written in another script
+  (`Hikari 709` and `ひかり709号`), and doesn't reuse answers cached by an earlier version of the plugin.
+time: 2026-12-06T16:30:31+02:00

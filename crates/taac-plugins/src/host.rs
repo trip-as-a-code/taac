@@ -15,7 +15,8 @@ use taac_plugin_api::{
 };
 
 use crate::cache::{
-    DEFAULT_TTL_SECS, RequestBudget, ResponseCache, cache_key, default_cache_dir, now_unix_secs,
+    DEFAULT_TTL_SECS, RequestBudget, ResponseCache, cache_key, code_hash, default_cache_dir,
+    now_unix_secs,
 };
 
 const TAAC_REPO_URL: &str = "https://github.com/trip-as-a-code/taac";
@@ -88,6 +89,8 @@ pub struct Plugin {
     info: PluginInfo,
     runtime: extism::Plugin,
     primary_host: String,
+    /// The plugin's name and code hash, which cached answers are keyed by.
+    cache_scope: String,
     cache: ResponseCache,
     budget: RequestBudget,
     cache_hits: usize,
@@ -150,7 +153,9 @@ impl Plugin {
             .entry("now_unix".to_owned())
             .or_insert_with(|| now_unix_secs().to_string());
 
-        let mut manifest = Manifest::new([Wasm::data(opts.wasm.bytes()?)])
+        let wasm = opts.wasm.bytes()?;
+        let cache_scope = format!("{}@{}", info.name, code_hash(&wasm));
+        let mut manifest = Manifest::new([Wasm::data(wasm)])
             .with_timeout(Duration::from_secs(opts.timeout_secs.max(1)))
             .with_config(runtime_config.into_iter());
         for host in &allowed_hosts {
@@ -168,6 +173,7 @@ impl Plugin {
             info,
             runtime: plugin,
             primary_host,
+            cache_scope,
             cache,
             budget,
             cache_hits: 0,
@@ -205,7 +211,7 @@ impl Plugin {
             );
         }
         let payload = serde_json::to_string(req)?;
-        let key = cache_key(&self.info.name, capability.as_str(), &payload);
+        let key = cache_key(&self.cache_scope, capability.as_str(), &payload);
         if let Some(cached) = self.cache.get::<Resp>(&key) {
             self.cache_hits += 1;
             return Ok(cached);

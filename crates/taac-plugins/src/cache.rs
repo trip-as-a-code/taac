@@ -44,6 +44,17 @@ pub fn cache_key(plugin: &str, op: &str, payload: &str) -> String {
     format!("{plugin}-{op}-{h1:016x}{h2:016x}")
 }
 
+/// A short fingerprint of a plugin's code, so a changed plugin doesn't get
+/// answers its previous version cached.
+pub fn code_hash(wasm: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &byte in wasm {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
 fn fnv1a_64(seed: u64, a: &str, b: &str, c: &str) -> u64 {
     const PRIME: u64 = 0x0100_0000_01b3;
     let mut hash = seed;
