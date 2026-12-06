@@ -97,8 +97,6 @@ instead of failing, so the offline results still count.
 
 - Responses are cached locally for 24 hours (`$XDG_CACHE_HOME/taac/plugins` or `~/.cache/taac/plugins`).
 - Live requests are paced (250 ms apart) and capped per run (`--max-requests`, default `50`).
-- A plugin can declare daily limits for the services it calls (`fairUse` in its `taac_plugin_info`), which the CLI
-  keeps over a rolling 24 hours on this machine.
 - Every request sends `User-Agent: taac/<version> (+https://github.com/trip-as-a-code/taac)`, plus `contact` when set.
 
 ## Checking Places
@@ -129,8 +127,10 @@ non-commercial** projects:
   `--base-url`) to your own MOTIS instance instead.
 - **Attribution**: every command that uses it prints attribution linking to
   [Transitous Sources](https://transitous.org/sources/) (and OpenStreetMap).
-- **Fair use**: the plugin warns at 500 requests in 24 hours and stops at 700, below the 720 a day above which
-  Transitous asks to be contacted first.
+- **Resource usage**: Transitous asks to
+  [coordinate with them](https://transitous.org/api/#resource-usage) when a use case needs many requests (more than 720
+  `/plan` requests in 24 hours, many users, automated requests). Checking your own trips now and then is well below
+  that; a site checked by CI on every push may not be.
 
 ## Writing a Plugin
 

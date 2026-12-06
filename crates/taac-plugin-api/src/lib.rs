@@ -51,23 +51,6 @@ impl Capability {
     }
 }
 
-/// A limit the host keeps on the plugin's behalf for some hosts, such as a
-/// public API's fair-use policy, counted over a rolling 24 hours on this machine.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FairUse {
-    /// Hostnames the limit applies to.
-    pub hosts: Vec<String>,
-    /// Live requests allowed in 24 hours; the host refuses more.
-    pub per_day: usize,
-    /// Warn once this many have been made.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub warn_at: Option<usize>,
-    /// What to do instead once the limit is reached, shown with the refusal.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hint: Option<String>,
-}
-
 /// Attribution notice required by an upstream data or routing provider.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,9 +76,6 @@ pub struct PluginInfo {
     pub default_hosts: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attribution: Option<Attribution>,
-    /// Limits for the services the plugin calls.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub fair_use: Vec<FairUse>,
 }
 
 /// The words of a name, written the same way however it was typed: Unicode

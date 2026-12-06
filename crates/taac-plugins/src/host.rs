@@ -88,7 +88,6 @@ impl PluginLoadOptions {
 pub struct Plugin {
     info: PluginInfo,
     runtime: extism::Plugin,
-    primary_host: String,
     /// The plugin's name and code hash, which cached answers are keyed by.
     cache_scope: String,
     cache: ResponseCache,
@@ -137,10 +136,6 @@ impl Plugin {
                 bail!("wildcard `*` is not permitted in plugin `allowedHosts`");
             }
         }
-        let primary_host = extract_base_url_host(&opts.config)
-            .or_else(|| allowed_hosts.first().cloned())
-            .unwrap_or_else(|| "unknown".to_owned());
-
         let mut runtime_config = opts.config.clone();
         let user_agent = build_user_agent(opts.config.get("contact").map(String::as_str));
         runtime_config
@@ -167,12 +162,11 @@ impl Plugin {
 
         let cache_dir = opts.cache_dir.clone().unwrap_or_else(default_cache_dir);
         let cache = ResponseCache::new(cache_dir.clone(), DEFAULT_TTL_SECS, opts.use_cache);
-        let budget = RequestBudget::new(&cache_dir, opts.max_requests, opts.min_delay_ms);
+        let budget = RequestBudget::new(opts.max_requests, opts.min_delay_ms);
 
         Ok(Self {
             info,
             runtime: plugin,
-            primary_host,
             cache_scope,
             cache,
             budget,
@@ -217,14 +211,7 @@ impl Plugin {
             return Ok(cached);
         }
 
-        let limit = self.info.fair_use.iter().find(|f| {
-            f.hosts
-                .iter()
-                .any(|h| h.eq_ignore_ascii_case(&self.primary_host))
-        });
-        if let Some(warning) = self.budget.acquire(&self.primary_host, limit)? {
-            eprintln!("{warning}");
-        }
+        self.budget.acquire()?;
 
         let export = capability.export();
         let raw: String = self

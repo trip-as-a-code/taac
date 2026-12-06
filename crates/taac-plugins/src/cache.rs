@@ -1,14 +1,12 @@
-//! Disk response cache and fair-use request budget for online plugins.
+//! Disk response cache and per-run request budget for online plugins.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
-use taac_plugin_api::FairUse;
 
 /// Default cache TTL: 24 hours.
 pub const DEFAULT_TTL_SECS: u64 = 24 * 3600;
@@ -126,32 +124,22 @@ impl ResponseCache {
     }
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct RateState {
-    /// Hostname -> list of Unix timestamps of live requests within the last 24h.
-    hosts: BTreeMap<String, Vec<i64>>,
-}
-
-/// Enforces per-run request caps, inter-request pacing, and rolling 24h fair-use limits.
+/// Caps live requests per run and paces them.
 #[derive(Debug)]
 pub struct RequestBudget {
-    state_path: PathBuf,
     max_per_run: usize,
     min_delay: Duration,
     run_count: usize,
     last_request: Option<Instant>,
-    warned_24h: bool,
 }
 
 impl RequestBudget {
-    pub fn new(cache_dir: &Path, max_per_run: usize, min_delay_ms: u64) -> Self {
+    pub fn new(max_per_run: usize, min_delay_ms: u64) -> Self {
         Self {
-            state_path: cache_dir.join("rate_limit.json"),
             max_per_run,
             min_delay: Duration::from_millis(min_delay_ms),
             run_count: 0,
             last_request: None,
-            warned_24h: false,
         }
     }
 
@@ -159,69 +147,21 @@ impl RequestBudget {
         self.run_count
     }
 
-    /// Check limits, apply inter-request pacing, and record a live request for
-    /// `host`, keeping to `limit` when the plugin declared one for it.
-    pub fn acquire(&mut self, host: &str, limit: Option<&FairUse>) -> Result<Option<String>> {
+    /// Check the per-run cap and wait out the pacing before a live request.
+    pub fn acquire(&mut self) -> Result<()> {
         if self.run_count >= self.max_per_run {
             bail!(
                 "reached per-run live request limit ({}) for plugin calls; pass --max-requests to raise it or rely on cached responses",
                 self.max_per_run
             );
         }
-
-        let mut warning = None;
-        let now = now_unix_secs();
-        let cutoff = now - 24 * 3600;
-        let mut state = self.load_state();
-        let timestamps = state.hosts.entry(host.to_ascii_lowercase()).or_default();
-        timestamps.retain(|&ts| ts >= cutoff);
-
-        if let Some(limit) = limit {
-            if timestamps.len() >= limit.per_day {
-                bail!(
-                    "{} live requests made to {host} in the last 24h, the most allowed{}",
-                    timestamps.len(),
-                    limit.hint.as_ref().map_or_default(|h| format!(": {h}"))
-                );
-            }
-            if !self.warned_24h && limit.warn_at.is_some_and(|at| timestamps.len() >= at) {
-                self.warned_24h = true;
-                warning = Some(format!(
-                    "warning: {} live requests made to {host} in the last 24h, of {} allowed",
-                    timestamps.len(),
-                    limit.per_day
-                ));
-            }
-        }
-
         if let Some(last) = self.last_request
             && let Some(remaining) = self.min_delay.checked_sub(last.elapsed())
         {
             thread::sleep(remaining);
         }
-
-        timestamps.push(now);
-        self.save_state(&state)?;
         self.run_count += 1;
         self.last_request = Some(Instant::now());
-        Ok(warning)
-    }
-
-    fn load_state(&self) -> RateState {
-        fs::read_to_string(&self.state_path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
-    }
-
-    fn save_state(&self, state: &RateState) -> Result<()> {
-        if let Some(parent) = self.state_path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("creating cache directory {}", parent.display()))?;
-        }
-        let json = serde_json::to_string(state)?;
-        fs::write(&self.state_path, json)
-            .with_context(|| format!("writing {}", self.state_path.display()))?;
         Ok(())
     }
 }
@@ -245,39 +185,9 @@ mod tests {
 
     #[test]
     fn budget_enforces_per_run_limit() {
-        let dir =
-            std::env::temp_dir().join(format!("taac-budget-test-{}", now_unix_secs() ^ 0x1234));
-        let _ = fs::remove_dir_all(&dir);
-        let mut budget = RequestBudget::new(&dir, 2, 0);
-        assert!(budget.acquire("127.0.0.1", None).is_ok());
-        assert!(budget.acquire("127.0.0.1", None).is_ok());
-        assert!(budget.acquire("127.0.0.1", None).is_err());
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn budget_keeps_to_the_plugins_daily_limit() {
-        let dir =
-            std::env::temp_dir().join(format!("taac-fair-use-test-{}", now_unix_secs() ^ 0x4321));
-        let _ = fs::remove_dir_all(&dir);
-        let limit = FairUse {
-            hosts: vec!["api.example".into()],
-            per_day: 2,
-            warn_at: Some(1),
-            hint: Some("use your own".into()),
-        };
-        let mut budget = RequestBudget::new(&dir, 10, 0);
-        assert_eq!(budget.acquire("api.example", Some(&limit)).unwrap(), None);
-        assert!(
-            budget
-                .acquire("api.example", Some(&limit))
-                .unwrap()
-                .is_some()
-        );
-        let refused = budget.acquire("api.example", Some(&limit)).unwrap_err();
-        assert!(refused.to_string().contains("use your own"));
-        // Other hosts aren't counted against it.
-        assert!(budget.acquire("other.example", None).is_ok());
-        let _ = fs::remove_dir_all(&dir);
+        let mut budget = RequestBudget::new(2, 0);
+        assert!(budget.acquire().is_ok());
+        assert!(budget.acquire().is_ok());
+        assert!(budget.acquire().is_err());
     }
 }
