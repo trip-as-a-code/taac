@@ -322,7 +322,7 @@ where
 /// The plugin to use for `capability`: `--plugin` when given, otherwise the
 /// first enabled plugin in `site.yaml` that offers it, then the bundled ones
 /// the site doesn't mention.
-fn load_plugin(
+pub(crate) fn load_plugin(
     site: Option<&Site>,
     base_dir: &Path,
     args: &PluginArgs,
@@ -486,7 +486,7 @@ fn parse_modes(raw: Option<&str>) -> Result<Vec<RouteMode>> {
     Ok(out)
 }
 
-fn print_attribution(attr: &Attribution) {
+pub(crate) fn print_attribution(attr: &Attribution) {
     if let Some(notice) = &attr.notice {
         eprintln!("{notice}");
     } else {
@@ -494,7 +494,7 @@ fn print_attribution(attr: &Attribution) {
     }
 }
 
-fn indent_block(text: &str, prefix: &str) -> String {
+pub(crate) fn indent_block(text: &str, prefix: &str) -> String {
     text.lines()
         .map(|line| format!("{prefix}{line}"))
         .collect::<Vec<_>>()

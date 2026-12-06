@@ -2,6 +2,8 @@
 
 mod files;
 #[cfg(feature = "plugins")]
+mod place_cmd;
+#[cfg(feature = "plugins")]
 mod route_cmd;
 mod secret_cmd;
 mod sources;
@@ -51,6 +53,12 @@ enum Command {
     Route {
         #[command(subcommand)]
         action: route_cmd::RouteCommand,
+    },
+    /// Find places by name, and check that trips pin theirs where they are.
+    #[cfg(feature = "plugins")]
+    Place {
+        #[command(subcommand)]
+        action: place_cmd::PlaceCommand,
     },
     /// Compile every trip into ICS, `GeoJSON`, Beancount and Markdown.
     Build {
@@ -135,6 +143,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         #[cfg(feature = "plugins")]
         Command::Route { action } => route_cmd::run(action),
+        #[cfg(feature = "plugins")]
+        Command::Place { action } => place_cmd::run(action),
         Command::Build {
             path,
             out,

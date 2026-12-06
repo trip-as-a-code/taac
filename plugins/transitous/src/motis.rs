@@ -30,12 +30,16 @@ pub fn plugin_info() -> PluginInfo {
         name: "transitous".to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
         description:
-            "Public transport and multimodal route provider backed by Transitous (MOTIS 2)"
+            "Public transport and multimodal routes, and places by name, from Transitous (MOTIS 2)"
                 .to_owned(),
-        capabilities: vec![Capability::RoutePlan, Capability::RouteVerify],
+        capabilities: vec![
+            Capability::RoutePlan,
+            Capability::RouteVerify,
+            Capability::PlaceSearch,
+        ],
         default_hosts: vec![DEFAULT_HOST.to_owned()],
         attribution: Some(attribution()),
-        // Transitous asks to be contacted before going over 720 `/plan` requests a day.
+        // Transitous asks to be contacted before going over 720 requests a day.
         fair_use: vec![FairUse {
             hosts: vec![DEFAULT_HOST.to_owned(), "staging.api.transitous.org".to_owned()],
             per_day: 700,

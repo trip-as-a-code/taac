@@ -15,6 +15,8 @@ pub const FN_PLUGIN_INFO: &str = "taac_plugin_info";
 pub const FN_ROUTE_PLAN: &str = "taac_route_plan";
 /// Extism export name for route verification.
 pub const FN_ROUTE_VERIFY: &str = "taac_route_verify";
+/// Extism export name for finding places by name.
+pub const FN_PLACE_SEARCH: &str = "taac_place_search";
 
 /// Capabilities a plugin can advertise, each one an export the host calls
 /// with a JSON request and reads a JSON response from.
@@ -24,6 +26,8 @@ pub enum Capability {
     RoutePlan,
     #[serde(rename = "route.verify")]
     RouteVerify,
+    #[serde(rename = "place.search")]
+    PlaceSearch,
 }
 
 impl Capability {
@@ -32,6 +36,7 @@ impl Capability {
         match self {
             Self::RoutePlan => "route.plan",
             Self::RouteVerify => "route.verify",
+            Self::PlaceSearch => "place.search",
         }
     }
 
@@ -40,6 +45,7 @@ impl Capability {
         match self {
             Self::RoutePlan => FN_ROUTE_PLAN,
             Self::RouteVerify => FN_ROUTE_VERIFY,
+            Self::PlaceSearch => FN_PLACE_SEARCH,
         }
     }
 }
@@ -284,6 +290,55 @@ pub struct VerifyRouteResponse {
     pub issues: Vec<VerifyIssue>,
     #[serde(default)]
     pub alternatives: Vec<RouteOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<Attribution>,
+}
+
+/// Request payload for `taac_place_search`: places whose name matches `text`.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceSearchRequest {
+    pub text: String,
+    /// Prefer places around here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub near: Option<GeoPoint>,
+    /// BCP 47 language for names, e.g. `en`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    pub limit: u32,
+}
+
+/// What a found place is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FoundPlaceKind {
+    /// A public transport stop or station.
+    Stop,
+    /// A named place: a temple, a shop, a park.
+    Place,
+    /// A street address.
+    Address,
+}
+
+/// One place a search found.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundPlace {
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub kind: FoundPlaceKind,
+    /// The provider's own category, e.g. `buddhist`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+}
+
+/// Response payload from `taac_place_search`, best matches first.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceSearchResponse {
+    #[serde(default)]
+    pub places: Vec<FoundPlace>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attribution: Option<Attribution>,
 }

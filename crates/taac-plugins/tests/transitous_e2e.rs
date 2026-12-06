@@ -12,7 +12,8 @@ use std::thread;
 
 use indexmap::IndexMap;
 use taac_plugin_api::{
-    Capability, GeoPoint, PlanRouteRequest, RouteMode, VerifyRouteRequest, VerifyStatus,
+    Capability, FoundPlaceKind, GeoPoint, PlaceSearchRequest, PlanRouteRequest, RouteMode,
+    VerifyRouteRequest, VerifyStatus,
 };
 use taac_plugins::{Plugin, PluginLoadOptions};
 
@@ -41,6 +42,11 @@ const MOCK_PLAN_JSON: &str = r#"{
   ],
   "direct": []
 }"#;
+
+const MOCK_GEOCODE_JSON: &str = r#"[
+  {"type":"STOP","name":"Izu-Nagaoka","id":"s","lat":35.03992,"lon":138.94756,"tokens":[]},
+  {"type":"PLACE","name":"Izu Nagaoka Post Office","id":"p","lat":35.02959,"lon":138.93372,"category":"post_office_14","tokens":[]}
+]"#;
 
 fn wasm_path() -> PathBuf {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -102,10 +108,15 @@ fn spawn_mock_server(max_requests: usize) -> MockServer {
                 }
             }
             hits_bg.fetch_add(1, Ordering::SeqCst);
+            let body = if req_text.starts_with("GET /api/v1/geocode?") {
+                MOCK_GEOCODE_JSON
+            } else {
+                MOCK_PLAN_JSON
+            };
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                MOCK_PLAN_JSON.len(),
-                MOCK_PLAN_JSON
+                body.len(),
+                body
             );
             let _ = stream.write_all(response.as_bytes());
         }
@@ -280,5 +291,45 @@ fn an_unreachable_provider_is_one_warning() {
     let codes: Vec<_> = summary.diagnostics.iter().map(|d| d.code).collect();
     assert_eq!(codes, ["route.unavailable"], "{:?}", summary.diagnostics);
     assert!(!summary.diagnostics[0].is_error());
+    let _ = std::fs::remove_dir_all(&cache_dir);
+}
+
+#[test]
+fn transitous_wasm_finds_places_by_name() {
+    let server = spawn_mock_server(1);
+    let cache_dir =
+        std::env::temp_dir().join(format!("taac-transitous-places-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&cache_dir);
+
+    let mut opts = PluginLoadOptions::from_wasm(wasm_path());
+    opts.config
+        .insert("baseUrl".into(), server.base_url.clone());
+    opts.cache_dir = Some(cache_dir.clone());
+    opts.min_delay_ms = 0;
+    let mut plugin = Plugin::load(&opts).expect("load transitous plugin");
+    assert!(
+        plugin
+            .info()
+            .capabilities
+            .contains(&Capability::PlaceSearch)
+    );
+
+    let resp = plugin
+        .search_places(&PlaceSearchRequest {
+            text: "Izu-Nagaoka".into(),
+            near: Some(GeoPoint {
+                lat: 35.0337,
+                lon: 138.9306,
+                name: None,
+            }),
+            language: Some("en".into()),
+            limit: 5,
+        })
+        .expect("search_places");
+    assert_eq!(resp.places.len(), 2);
+    assert_eq!(resp.places[0].kind, FoundPlaceKind::Stop);
+    assert_eq!(resp.places[1].category.as_deref(), Some("post_office"));
+    assert_eq!(server.hits.load(Ordering::SeqCst), 1);
+
     let _ = std::fs::remove_dir_all(&cache_dir);
 }

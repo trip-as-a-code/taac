@@ -10,8 +10,8 @@ use indexmap::IndexMap;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use taac_plugin_api::{
-    Capability, FN_PLUGIN_INFO, PLUGIN_API_VERSION, PlanRouteRequest, PlanRouteResponse,
-    PluginInfo, VerifyRouteRequest, VerifyRouteResponse,
+    Capability, FN_PLUGIN_INFO, PLUGIN_API_VERSION, PlaceSearchRequest, PlaceSearchResponse,
+    PlanRouteRequest, PlanRouteResponse, PluginInfo, VerifyRouteRequest, VerifyRouteResponse,
 };
 
 use crate::cache::{
@@ -243,6 +243,10 @@ impl Plugin {
 
     pub fn verify_route(&mut self, req: &VerifyRouteRequest) -> Result<VerifyRouteResponse> {
         self.call(Capability::RouteVerify, req)
+    }
+
+    pub fn search_places(&mut self, req: &PlaceSearchRequest) -> Result<PlaceSearchResponse> {
+        self.call(Capability::PlaceSearch, req)
     }
 }
 

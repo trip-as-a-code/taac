@@ -13,6 +13,7 @@ the first enabled plugin in `site.yaml` that offers it, then the plugins built i
 `plugins/transitous` connects to the [Transitous API](https://transitous.org/api/) (MOTIS 2) to:
 
 - **Plan routes** (`taac route plan`) and print ready-to-paste `taac/v1alpha4` YAML (`places:` and `itinerary:`).
+- **Find places by name** (`taac place find`, `taac place check`): see [Checking Places](#checking-places).
 - **Verify scheduled legs** (`taac route check` and `taac validate --online`): checks that a connection exists at the
   declared time, compares duration, matches `transport.carrier` and `transport.number`, handles far-future dates
   outside GTFS coverage gracefully, and suggests alternative departures when a route has changed.
@@ -96,6 +97,24 @@ instead of failing, so the offline results still count.
 - A plugin can declare daily limits for the services it calls (`fairUse` in its `taac_plugin_info`), which the CLI
   keeps over a rolling 24 hours on this machine.
 - Every request sends `User-Agent: taac/<version> (+https://github.com/trip-as-a-code/taac)`, plus `contact` when set.
+
+## Checking Places
+
+`taac place check` looks every place of a site or trip up by its name, near its own pin, and warns when the match is
+further than `--max-distance` metres (500 by default; more for airports and parks):
+
+```bash
+taac place check site.yaml --max-requests 300
+```
+
+- It searches for the one place a name names: `Shijo Station (Kyoto Metro Karasuma Line)` is searched as `Shijo`, and
+  `Senso-ji Temple & Kaminarimon` as `Senso-ji`. A station is only matched to a stop.
+- A match of the same name more than 20 km away is another place, not a wrong pin.
+- Places it can't match (a restaurant Transitous's map data doesn't name the same way) are counted, and listed with
+  `--verbose`; they need a look by hand.
+- Each place is one request, so a site with many places needs a higher `--max-requests`.
+
+`taac place find "Izu-Nagaoka Station" --near 35.03,138.94` prints what it finds as `places:` YAML.
 
 ## Transitous Terms of Use
 
