@@ -162,6 +162,7 @@ pub fn run(action: RouteCommand) -> Result<ExitCode> {
                 arrive_by,
                 modes: parsed_modes,
                 num_itineraries: alternatives.max(1),
+                max_direct_secs: None,
             };
             let resp = plugin.plan_route(&req)?;
 

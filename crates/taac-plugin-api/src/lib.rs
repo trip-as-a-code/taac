@@ -156,6 +156,10 @@ pub struct PlanRouteRequest {
     /// Maximum number of itinerary options to return.
     #[serde(default = "default_num_itineraries")]
     pub num_itineraries: u32,
+    /// How long a walk, bike or car route may take; providers otherwise
+    /// stop at around half an hour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_direct_secs: Option<u64>,
 }
 
 fn default_num_itineraries() -> u32 {
@@ -215,6 +219,10 @@ pub struct RouteLeg {
     pub carrier: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub number: Option<String>,
+    /// Every name the timetable gives the service: its display name, the
+    /// trip's own name (a train's number, `1037 Kegon 37`) and the route's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub headsign: Option<String>,
     /// For `ride` legs: `"bicycle"` or `"scooter"`.
