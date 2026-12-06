@@ -21,6 +21,8 @@ taac validate site.yaml --online   # also verify routes online (Transitous is bu
 taac route plan --from 38.7058,-9.1445 --to 38.6975,-9.2032 --time 2026-11-30T09:00:00+00:00
 taac route check site.yaml         # check scheduled transit/walk/ride legs online
 taac route check site.yaml --staged --fail-on-mismatch   # only legs changed in the git index, for a pre-commit hook
+taac place find "Izu-Nagaoka Station"      # a place by name, as `places:` YAML
+taac place check site.yaml         # warn where a place's pin is far from where its name is
 taac build site.yaml --out dist    # ICS, GeoJSON, Beancount and Markdown for each trip
 taac build site.yaml --reveal      # the same, with confidential values filled in, for yourself only
 taac export site.yaml              # the JSON the website is built from

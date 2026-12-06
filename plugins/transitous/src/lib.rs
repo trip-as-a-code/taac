@@ -4,6 +4,7 @@
 //! so it can be unit-tested natively. The Extism Wasm exports are compiled under
 //! `#[cfg(target_arch = "wasm32")]`.
 
+pub mod geocode;
 pub mod motis;
 pub mod verify;
 
@@ -12,9 +13,11 @@ pub mod verify;
 mod wasm {
     use extism_pdk::{FnResult, HttpRequest, Json, WithReturnCode, config, http, plugin_fn};
     use taac_plugin_api::{
-        PlanRouteRequest, PlanRouteResponse, PluginInfo, VerifyRouteRequest, VerifyRouteResponse,
+        PlaceSearchRequest, PlaceSearchResponse, PlanRouteRequest, PlanRouteResponse, PluginInfo,
+        VerifyRouteRequest, VerifyRouteResponse,
     };
 
+    use crate::geocode::{build_geocode_url, parse_geocode_response};
     use crate::motis::{
         DEFAULT_BASE_URL, DEFAULT_PLAN_PATH, DEFAULT_USER_AGENT, MotisPlanResponse, build_plan_url,
         parse_plan_response, plugin_info,
@@ -30,13 +33,18 @@ mod wasm {
             .unwrap_or_else(|| default.to_owned())
     }
 
-    fn fetch_plan(req: &PlanRouteRequest) -> FnResult<String> {
-        let base_url = cfg("baseUrl", &cfg("base_url", DEFAULT_BASE_URL));
-        let plan_path = cfg("planPath", &cfg("plan_path", DEFAULT_PLAN_PATH));
-        let user_agent = cfg("user_agent", DEFAULT_USER_AGENT);
-        let url = build_plan_url(&base_url, &plan_path, req);
+    fn base_url() -> String {
+        cfg("baseUrl", &cfg("base_url", DEFAULT_BASE_URL))
+    }
 
-        let http_req = HttpRequest::new(&url)
+    fn fetch_plan(req: &PlanRouteRequest) -> FnResult<String> {
+        let plan_path = cfg("planPath", &cfg("plan_path", DEFAULT_PLAN_PATH));
+        fetch(&build_plan_url(&base_url(), &plan_path, req))
+    }
+
+    fn fetch(url: &str) -> FnResult<String> {
+        let user_agent = cfg("user_agent", DEFAULT_USER_AGENT);
+        let http_req = HttpRequest::new(url)
             .with_method("GET")
             .with_header("User-Agent", &user_agent)
             .with_header("Accept", "application/json");
@@ -90,5 +98,13 @@ mod wasm {
             .flatten()
             .and_then(|v| v.parse::<i64>().ok());
         Ok(Json(verify_against_response(&raw, &req, now_unix)))
+    }
+
+    #[plugin_fn]
+    pub fn taac_place_search(
+        Json(req): Json<PlaceSearchRequest>,
+    ) -> FnResult<Json<PlaceSearchResponse>> {
+        let body = fetch(&build_geocode_url(&base_url(), &req))?;
+        Ok(Json(parse_geocode_response(&body, req.limit)?))
     }
 }

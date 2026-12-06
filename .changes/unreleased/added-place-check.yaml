@@ -1,0 +1,6 @@
+kind: Added
+body: >-
+  `taac place check` looks up every place of a trip by name with Transitous and warns where its pin is far from where
+  that name is; `taac place find` prints a place found by name as `places:` YAML. Plugins can offer place search
+  (`place.search`).
+time: 2026-12-06T18:02:17+02:00
