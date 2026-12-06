@@ -1,0 +1,5 @@
+kind: Removed
+body: >-
+  Map overlays (`map.overlays` in a trip file): extra GeoJSON drawn on the map whoever was picked and on any day, which
+  read as someone's route. A trip that still has `map:` fails validation with an unknown field; delete it.
+time: 2026-12-06T17:07:10+02:00

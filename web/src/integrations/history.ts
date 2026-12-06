@@ -14,7 +14,7 @@ import { exportFiles, type SiteExport, type TripExport } from '@taac/core'
 import { diffTrips, renamesOf, type ChangeSet } from '../lib/changes'
 
 const LIMIT = 30
-const WANTED = /\.(ya?ml|json|geojson)$/i
+const WANTED = /\.ya?ml$/i
 
 function git(cwd: string, args: string[]): string {
   return execFileSync('git', args, {

@@ -135,9 +135,9 @@ pub fn load_staged_diff(path: &Path) -> Result<StagedCheck> {
         let is_yaml = Path::new(line)
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml"));
-        let ignored = line.split('/').any(|seg| {
-            seg.starts_with('.') || seg == "overlays" || seg == "node_modules" || seg == "target"
-        });
+        let ignored = line
+            .split('/')
+            .any(|seg| seg.starts_with('.') || seg == "node_modules" || seg == "target");
         under_prefix && is_yaml && !ignored
     });
     if !has_staged_yaml {
@@ -201,9 +201,7 @@ fn wanted_file(path: &str) -> bool {
     {
         return false;
     }
-    [".yaml", ".yml", ".json", ".geojson"]
-        .iter()
-        .any(|ext| path.ends_with(ext))
+    [".yaml", ".yml"].iter().any(|ext| path.ends_with(ext))
 }
 
 fn collect_from_git(

@@ -118,8 +118,7 @@ const legend = [
       }),
   ),
 ].sort(([a], [b]) => Number(b === 'var(--blue)') - Number(a === 'var(--blue)'))
-const overlays = trip.overlays.map((o) => ({ name: o.name, data: o.data }))
-const data = { places, routes, items: itemInfo, overlays, areas }
+const data = { places, routes, items: itemInfo, areas }
 const multiYear = new Set(trip.days.map((d) => d.date.slice(0, 4))).size > 1
 ---
 

@@ -449,7 +449,6 @@ export interface TripExport {
       notes?: string
     }[]
   }[]
-  overlays: { name: string; data: { type: string; features?: unknown[] } }[]
   /** Each secret the trip names, with the member ids it belongs to. */
   secrets?: Record<string, string[]>
   artifacts: {

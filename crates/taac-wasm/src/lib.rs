@@ -45,12 +45,6 @@ pub fn site_trip_paths(site_content: &str) -> Result<Vec<String>, JsError> {
     taac_core::loader::site_trip_paths(site_content).map_err(|e| JsError::new(&e))
 }
 
-/// Overlay files a trip file references, relative to its directory.
-#[wasm_bindgen(js_name = overlayPaths)]
-pub fn overlay_paths(trip_content: &str) -> Vec<String> {
-    taac_core::loader::overlay_paths(trip_content)
-}
-
 #[wasm_bindgen]
 pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()

@@ -62,7 +62,6 @@ pub struct Trip {
     pub packing: Vec<PackingCategory>,
     /// Budgets for buying on the spot.
     pub spending: Vec<Spending>,
-    pub overlays: Vec<LoadedOverlay>,
     /// On a `github` site: open to everyone.
     pub public: bool,
 }
@@ -93,12 +92,6 @@ pub struct ResolvedBase {
 
 /// In a `who` list: every member, said out loud.
 pub const EVERYONE: &str = "everyone";
-
-#[derive(Debug, Clone)]
-pub struct LoadedOverlay {
-    pub name: String,
-    pub data: serde_json::Value,
-}
 
 impl Trip {
     pub fn member(&self, id: &str) -> Option<&Member> {
@@ -478,7 +471,6 @@ fn load_trip(files: &Files, path: &str, diagnostics: &mut Vec<Diagnostic>) -> Op
         passes: Vec::new(),
         packing: Vec::new(),
         spending: Vec::new(),
-        overlays: Vec::new(),
         public: false,
     };
 
@@ -572,25 +564,6 @@ fn load_trip(files: &Files, path: &str, diagnostics: &mut Vec<Diagnostic>) -> Op
         trip.passes.extend(doc.passes);
         trip.packing.extend(doc.packing);
         trip.spending.extend(doc.spending);
-        for overlay in doc.map.unwrap_or_default().overlays {
-            let overlay_path = join(&dir, &overlay.file);
-            match files.get(&overlay_path).map(|s| serde_json::from_str(s)) {
-                Some(Ok(data)) => trip.overlays.push(LoadedOverlay {
-                    name: overlay.name,
-                    data,
-                }),
-                Some(Err(err)) => diagnostics.push(
-                    Diagnostic::error("overlay.parse", format!("{overlay_path}: {err}"))
-                        .in_file(file.clone())
-                        .in_trip(&slug),
-                ),
-                None => diagnostics.push(
-                    Diagnostic::error("overlay.missing", format!("{overlay_path} not found"))
-                        .in_file(file.clone())
-                        .in_trip(&slug),
-                ),
-            }
-        }
     }
 
     resolve_names(&mut trip);
@@ -867,18 +840,6 @@ fn resolve_names(trip: &mut Trip) {
 pub fn site_trip_paths(site_content: &str) -> Result<Vec<String>, String> {
     let site: SiteFile = parse(site_content)?;
     Ok(site.trips.into_iter().map(|t| t.path).collect())
-}
-
-/// Overlay files a trip file references, relative to the trip directory.
-pub fn overlay_paths(trip_content: &str) -> Vec<String> {
-    parse::<TripFile>(trip_content).map_or_default(|t| {
-        t.map
-            .unwrap_or_default()
-            .overlays
-            .into_iter()
-            .map(|o| o.file)
-            .collect()
-    })
 }
 
 /// The line each list entry starts on, read in a second, lenient pass.

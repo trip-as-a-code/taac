@@ -21,8 +21,8 @@ pub enum ApiVersion {
 /// blockers are referred to by name or title, places by their key (which is
 /// their name). A trip is a single `kind: Trip` file, or a
 /// directory holding one `kind: Trip` file plus any number of `kind: TripPart`
-/// files whose bases, places, itinerary, ideas, tasks, passes, packing and overlays are
-/// merged into it.
+/// files whose bases, places, itinerary, ideas, tasks, passes and packing are merged
+/// into it.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[schemars(title = "taac Trip")]
@@ -72,8 +72,6 @@ pub struct TripFile {
     /// when they plan to spend nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spending: Vec<Spending>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub map: Option<MapConfig>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -1434,21 +1432,6 @@ impl PackingItem {
             } => (*qty, bag.as_deref(), notes.as_deref()),
         }
     }
-}
-
-#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MapConfig {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub overlays: Vec<Overlay>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Overlay {
-    pub name: String,
-    /// `GeoJSON` file, relative to the trip directory.
-    pub file: String,
 }
 
 /// The deployment: which trips it serves and who may see them.
