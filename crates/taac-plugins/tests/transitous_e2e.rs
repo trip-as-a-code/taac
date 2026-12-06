@@ -220,7 +220,7 @@ fn transitous_wasm_plan_verify_cache_and_sandbox() {
         start: "2026-11-30T09:05:00Z".into(),
         end: "2026-11-30T09:15:00Z".into(),
         kind: RouteMode::Train,
-        carrier: Some("CP".into()),
+        carriers: vec!["CP".into()],
         number: Some("U 19001".into()),
         time_tolerance_mins: 15,
         duration_tolerance_pct: 50,

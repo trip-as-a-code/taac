@@ -15,7 +15,7 @@ use crate::loader::{Site, Trip};
 use crate::model::{
     Booking, BookingStatus, Cost, Cover, DayPart, Group, IdeaDuration, ItemKind, Lottery, Member,
     Opens, Place, Priority, Secret, SecretAttachment, SecretProvider, Source, SourceRepo, Text,
-    Transport,
+    Transport, Vehicle,
 };
 
 #[derive(Debug, Serialize)]
@@ -214,7 +214,7 @@ pub struct IdeaExport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub choice: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub transport: Option<Transport>,
+    pub transport: Option<TransportExport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub booking: Option<BookingExport>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -232,6 +232,43 @@ pub struct IdeaExport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     pub tags: Vec<String>,
+}
+
+/// How a journey goes, as people read it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransportExport {
+    /// The carriers' display names, joined.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub carrier: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
+    /// Carrier and number names as timetables give them, where they read
+    /// differently: searchable, not shown.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub source_names: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vehicle: Option<Vehicle>,
+}
+
+impl From<&Transport> for TransportExport {
+    fn from(t: &Transport) -> Self {
+        let named = t
+            .carrier
+            .as_ref()
+            .map_or_default(|c| c.all().into_iter().cloned().collect::<Vec<_>>())
+            .into_iter()
+            .chain(t.number.clone());
+        Self {
+            carrier: t.carrier_display(),
+            number: t.number_display().map(str::to_owned),
+            source_names: named
+                .filter(|n| n.name() != n.display())
+                .map(|n| n.name().to_owned())
+                .collect(),
+            vehicle: t.vehicle,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -255,7 +292,7 @@ pub struct ItemExport {
     /// Id into [`TripExport::parties`].
     pub party: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub transport: Option<Transport>,
+    pub transport: Option<TransportExport>,
     /// The plan's overall booking state (a summary when it has several).
     pub booking: BookingExport,
     /// Its reservations when there are several; empty otherwise.
@@ -682,7 +719,7 @@ pub fn export_trip(trip: &Trip, diagnostics: Vec<Diagnostic>, has_sources: bool)
                     .map(str::to_owned)
                     .collect(),
                 party: trip.party(&trip.participants(item)).id,
-                transport: item.transport.clone(),
+                transport: item.transport.as_ref().map(TransportExport::from),
                 booking: item.booking.as_ref().map_or(
                     BookingExport {
                         status: BookingStatus::NotRequired,
@@ -786,7 +823,7 @@ pub fn export_trip(trip: &Trip, diagnostics: Vec<Diagnostic>, has_sources: bool)
                     .day()
                     .map(|date| local_times(date, idea.start, idea.end, idea.part)),
                 choice: idea.choice.clone(),
-                transport: idea.transport.clone(),
+                transport: idea.transport.as_ref().map(TransportExport::from),
                 booking: idea
                     .booking
                     .as_ref()

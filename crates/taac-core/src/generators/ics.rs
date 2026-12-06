@@ -83,7 +83,8 @@ pub fn generate(trip: &Trip, reveal: Option<&SecretStore>, member: Option<&str>)
 
         let mut description = Vec::new();
         if let Some(t) = &item.transport {
-            let label: Vec<&str> = [t.carrier.as_deref(), t.number.as_deref()]
+            let carrier = t.carrier_display();
+            let label: Vec<&str> = [carrier.as_deref(), t.number_display()]
                 .into_iter()
                 .flatten()
                 .collect();

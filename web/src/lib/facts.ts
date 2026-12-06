@@ -137,7 +137,15 @@ export function itemFacts(trip: TripExport, item: Item): Facts {
     unassigned: issuesOf(trip, item.id).some((d) => d.code === 'item.unassigned'),
     text: text(
       trip,
-      [item.title, item.notes, item.booking.provider, item.transport?.carrier, item.transport?.number, ...item.tags],
+      [
+        item.title,
+        item.notes,
+        item.booking.provider,
+        item.transport?.carrier,
+        item.transport?.number,
+        ...(item.transport?.sourceNames ?? []),
+        ...item.tags,
+      ],
       item.places,
     ),
   }

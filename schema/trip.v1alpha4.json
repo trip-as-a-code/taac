@@ -388,6 +388,13 @@
           "minItems": 2,
           "maxItems": 2
         },
+        "listedAs": {
+          "description": "The name exactly as map data lists it (`伊豆長岡`), when the key reads\ndifferently: `taac place check` compares it against map data.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "category": {
           "description": "Free-form; well-known values get dedicated icons: airport, station,\nstop, port, hotel, ryokan, temple, shrine, garden, nature, museum,\nshopping, food, historic, attraction, viewpoint, onsen. Trains, buses,\nferries and flights run between `station`, `stop`, `port` and\n`airport` places only.",
           "type": [
@@ -628,16 +635,25 @@
       "type": "object",
       "properties": {
         "carrier": {
-          "type": [
-            "string",
-            "null"
+          "description": "Who runs it, as timetables name them; a list when several do (a\nline running through onto another company's tracks).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Carriers"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "number": {
-          "description": "Flight or train number, e.g. `AY61`, `Hikari 645`.",
-          "type": [
-            "string",
-            "null"
+          "description": "Flight or train number as timetables name it, e.g. `AY61`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Named"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "vehicle": {
@@ -653,6 +669,49 @@
         }
       },
       "additionalProperties": false
+    },
+    "Carriers": {
+      "description": "One carrier, or several running the same leg.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Named"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Named"
+          }
+        }
+      ]
+    },
+    "Named": {
+      "description": "A name exactly as an outside source gives it (a timetable, map data),\nwhich checks compare against that source. Written as `{ name, display }`\nwhen people should read something else, such as `{ name: ひかり709号,\ndisplay: Hikari 709 }`.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/NamedWithDisplay"
+        }
+      ]
+    },
+    "NamedWithDisplay": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Exactly as the source gives it.",
+          "type": "string"
+        },
+        "display": {
+          "description": "What people read instead.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "display"
+      ]
     },
     "Vehicle": {
       "type": "string",

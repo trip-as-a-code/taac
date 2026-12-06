@@ -1,0 +1,5 @@
+kind: Added
+body: >-
+  `transport.carrier` and `transport.number` can be `{ name, display }`: the name exactly as timetables give it, which
+  route checks compare, and what people read instead. A leg run by several carriers lists them.
+time: 2026-12-06T19:27:23+02:00

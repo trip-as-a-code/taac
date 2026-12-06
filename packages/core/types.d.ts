@@ -136,6 +136,8 @@ export interface Place {
   photo?: string
   /** Metres; set on areas. */
   radius?: number
+  /** The name exactly as map data lists it, when the key reads differently. */
+  listedAs?: string
 }
 
 export type DayPart = 'morning' | 'afternoon' | 'evening'
@@ -290,10 +292,13 @@ export interface Blocker {
   time?: { start: string; end: string; timezone?: string }
 }
 
-/** How a journey goes; a rental service is the `carrier`. */
+/** How a journey goes, as people read it; a rental service is the `carrier`. */
 export interface Transport {
+  /** The carriers' display names, joined. */
   carrier?: string
   number?: string
+  /** Carrier and number names as timetables give them, where they read differently: searchable, not shown. */
+  sourceNames?: string[]
   vehicle?: 'bicycle' | 'scooter'
 }
 

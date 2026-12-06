@@ -21,7 +21,7 @@ pub struct LegKey {
     from_lon_bits: u64,
     to_lat_bits: u64,
     to_lon_bits: u64,
-    carrier: Option<String>,
+    carriers: Vec<String>,
     number: Option<String>,
 }
 
@@ -63,8 +63,15 @@ pub fn leg_key(trip: &Trip, item: &Item) -> Option<LegKey> {
         from_lon_bits: coord_bits(from_place.geo[1]),
         to_lat_bits: coord_bits(to_place.geo[0]),
         to_lon_bits: coord_bits(to_place.geo[1]),
-        carrier: item.transport.as_ref().and_then(|t| t.carrier.clone()),
-        number: item.transport.as_ref().and_then(|t| t.number.clone()),
+        // What timetables are asked about: a new display name needs no check.
+        carriers: item
+            .transport
+            .as_ref()
+            .map_or_default(taac_core::model::Transport::carrier_names),
+        number: item
+            .transport
+            .as_ref()
+            .and_then(|t| t.number_name().map(str::to_owned)),
     })
 }
 

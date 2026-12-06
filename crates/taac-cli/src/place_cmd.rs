@@ -9,7 +9,9 @@ use clap::Subcommand;
 use taac_core::diagnostics::Diagnostic;
 use taac_core::loader::distance_m;
 use taac_core::model::Place;
-use taac_plugin_api::{Capability, FoundPlace, FoundPlaceKind, GeoPoint, PlaceSearchRequest};
+use taac_plugin_api::{
+    Capability, FoundPlace, FoundPlaceKind, GeoPoint, PlaceSearchRequest, name_words,
+};
 
 use crate::files;
 use crate::route_cmd::{PluginArgs, indent_block, load_plugin, print_attribution};
@@ -32,7 +34,8 @@ pub enum PlaceCommand {
         #[command(flatten)]
         plugin_args: PluginArgs,
     },
-    /// Look up every place of a site or trip by name and warn where its pin is far from it.
+    /// Check that places are pinned where map data has the name in their
+    /// `listedAs`, and warn where they aren't.
     Check {
         /// `site.yaml`, a trip directory or a trip file.
         #[arg(default_value = "site.yaml")]
@@ -40,15 +43,16 @@ pub enum PlaceCommand {
         /// Only check the trip with this slug.
         #[arg(long)]
         trip: Option<String>,
-        /// Warn when the match is further than this many metres from the pin.
+        /// Warn when the listed place is further than this many metres from the pin.
         #[arg(long, default_value_t = 500)]
         max_distance: u32,
         /// Language for names (BCP 47).
         #[arg(long, default_value = "en")]
         language: String,
-        /// Also list the places nothing matched.
+        /// Also look up places without `listedAs` by their key, and print what
+        /// map data has near each pin, to choose a `listedAs` from.
         #[arg(long)]
-        verbose: bool,
+        suggest: bool,
         /// Fail on warnings too.
         #[arg(long)]
         strict: bool,
@@ -94,7 +98,7 @@ pub fn run(action: PlaceCommand) -> Result<ExitCode> {
             trip,
             max_distance,
             language,
-            verbose,
+            suggest,
             strict,
             plugin_args,
         } => {
@@ -119,16 +123,21 @@ pub fn run(action: PlaceCommand) -> Result<ExitCode> {
             )?;
 
             let mut diagnostics = Vec::new();
-            let (mut checked, mut unmatched) = (0, Vec::new());
-            for t in site
+            let (mut checked, mut unlisted) = (0, 0);
+            'trips: for t in site
                 .trips
                 .iter()
                 .filter(|t| trip.as_deref().is_none_or(|s| s == t.slug))
             {
                 // Areas (a city, a valley) have no single spot to check.
-                for (name, place) in t.places.iter().filter(|(_, p)| p.radius.is_none()) {
+                for (key, place) in t.places.iter().filter(|(_, p)| p.radius.is_none()) {
+                    let listed = place.listed_as.as_deref();
+                    if listed.is_none() && !suggest {
+                        unlisted += 1;
+                        continue;
+                    }
                     let resp = match plugin.search_places(&PlaceSearchRequest {
-                        text: search_text(name),
+                        text: listed.unwrap_or(key).to_owned(),
                         near: Some(GeoPoint {
                             lat: place.geo[0],
                             lon: place.geo[1],
@@ -145,29 +154,43 @@ pub fn run(action: PlaceCommand) -> Result<ExitCode> {
                                     "couldn't look up places, so the rest weren't checked: {err:#}"
                                 ),
                             ));
-                            break;
+                            break 'trips;
                         }
                     };
-                    checked += 1;
-                    let Some((found, metres)) = closest_match(name, place, &resp.places) else {
-                        unmatched.push(name.clone());
+                    let Some(listed) = listed else {
+                        unlisted += 1;
+                        print_suggestions(key, place, &resp.places);
                         continue;
                     };
-                    if metres > allowed_distance(place, max_distance) {
-                        let mut d = Diagnostic::warning(
-                            "place.far",
-                            format!(
-                                "`{name}` is pinned {} from {} `{}` at {:.5}, {:.5}",
-                                format_distance(metres),
-                                kind_label(found.kind),
-                                found.name,
-                                found.lat,
-                                found.lon
-                            ),
-                        )
-                        .in_trip(&t.slug);
-                        d.fix = Some(format!("geo: [{:.5}, {:.5}]", found.lat, found.lon));
-                        diagnostics.push(d);
+                    checked += 1;
+                    match listed_match(listed, place, &resp.places) {
+                        None => diagnostics.push(
+                            Diagnostic::warning(
+                                "place.unlisted",
+                                format!(
+                                    "`{key}`: map data has no `{listed}` within {} of its pin",
+                                    format_distance(SAME_PLACE_M)
+                                ),
+                            )
+                            .in_trip(&t.slug),
+                        ),
+                        Some((found, metres)) if metres > allowed_distance(place, max_distance) => {
+                            let mut d = Diagnostic::warning(
+                                "place.far",
+                                format!(
+                                    "`{key}` is pinned {} from {} `{}` at {:.5}, {:.5}",
+                                    format_distance(metres),
+                                    kind_label(found.kind),
+                                    found.name,
+                                    found.lat,
+                                    found.lon
+                                ),
+                            )
+                            .in_trip(&t.slug);
+                            d.fix = Some(format!("geo: [{:.5}, {:.5}]", found.lat, found.lon));
+                            diagnostics.push(d);
+                        }
+                        Some(_) => {}
                     }
                 }
             }
@@ -175,17 +198,18 @@ pub fn run(action: PlaceCommand) -> Result<ExitCode> {
             for d in &diagnostics {
                 eprintln!("{d}");
                 if let Some(fix) = &d.fix {
-                    eprintln!("  if that's the place:\n{}", indent_block(fix, "    "));
+                    eprintln!("  where map data has it:\n{}", indent_block(fix, "    "));
                 }
-            }
-            if verbose && !unmatched.is_empty() {
-                eprintln!("nothing matched by name: {}", unmatched.join(", "));
             }
             let far = diagnostics.iter().filter(|d| d.code == "place.far").count();
             eprintln!(
-                "place check ({}): {checked} checked, {far} far from their match, {} unmatched ({} live request(s), {} cached)",
+                "place check ({}): {checked} checked by `listedAs`, {far} far from it, {unlisted} without `listedAs`{} ({} live request(s), {} cached)",
                 plugin.info().name,
-                unmatched.len(),
+                if suggest || unlisted == 0 {
+                    ""
+                } else {
+                    " (`--suggest` looks them up)"
+                },
                 plugin.live_requests(),
                 plugin.cache_hits()
             );
@@ -240,106 +264,50 @@ fn yaml_key(name: &str) -> String {
     }
 }
 
-/// A trip's place names carry what helps people (`Shijo Station (Kyoto Metro
-/// Karasuma Line)`, `Senso-ji Temple & Kaminarimon`); this is the one place
-/// they name, without the brackets and what follows `&`.
-fn identity(name: &str) -> String {
-    let name = name.split(" & ").next().unwrap_or(name);
-    let mut out = String::new();
-    let mut depth = 0u32;
-    for c in name.chars() {
-        match c {
-            '(' => depth += 1,
-            ')' => depth = depth.saturating_sub(1),
-            _ if depth == 0 => out.push(c),
-            _ => {}
-        }
-    }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// Words that say what kind of place it is rather than which one: searches
-/// do better without them, and found names spell them differently (`Sta.`).
-const GENERIC: &[&str] = &[
-    "station", "sta", "stn", "eki", "jr", "bus", "stop", "temple", "shrine", "the",
-];
-
-/// What to search for: the place's own name, without generic words.
-fn search_text(name: &str) -> String {
-    let identity = identity(name);
-    let words: Vec<&str> = identity
-        .split_whitespace()
-        .filter(|w| !GENERIC.contains(&fold(w.trim_end_matches('.')).as_str()))
-        .collect();
-    if words.is_empty() {
-        identity
-    } else {
-        words.join(" ")
-    }
-}
-
-/// A name reduced to what identifies it: no brackets, case, accents,
-/// punctuation or generic words.
-fn core(name: &str) -> String {
-    identity(name)
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(fold)
-        .filter(|w| !GENERIC.contains(&w.as_str()))
-        .collect()
-}
-
-fn fold(word: &str) -> String {
-    word.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'ā' | 'â' | 'á' | 'à' => 'a',
-            'ē' | 'ê' | 'é' | 'è' => 'e',
-            'ī' | 'î' | 'í' => 'i',
-            'ō' | 'ô' | 'ó' | 'ò' => 'o',
-            'ū' | 'û' | 'ú' | 'ù' => 'u',
-            other => other,
-        })
-        .collect()
-}
-
-/// Whether a found name is the same place as ours: the same core name, or one
-/// holding the other with little else around it.
-fn same_name(ours: &str, found: &str) -> bool {
-    let (a, b) = (core(ours), core(found));
-    if a.is_empty() || b.is_empty() {
-        return false;
-    }
-    let (short, long) = if a.len() <= b.len() {
-        (&a, &b)
-    } else {
-        (&b, &a)
-    };
-    short == long
-        || (short.chars().count() >= 4
-            && long.contains(short.as_str())
-            && short.len() * 5 > long.len() * 4)
-}
-
-/// Beyond this a match of the same name is another place: Shinjuku Station
-/// in Pennsylvania, a bridge of the same name in another prefecture.
+/// Beyond this a place of the same name is another place, not a misplaced pin.
 const SAME_PLACE_M: f64 = 20_000.0;
 
-/// The nearest found place with our name, and how far it is from our pin.
-fn closest_match<'a>(
-    name: &str,
+/// The same name, written however: `IZU-NAGAOKA` is `Izu-Nagaoka`, `７０９` is `709`.
+fn same_name(a: &str, b: &str) -> bool {
+    let a = name_words(a).concat();
+    !a.is_empty() && a == name_words(b).concat()
+}
+
+/// The nearest found place named exactly `listed`, and how far it is from the pin.
+fn listed_match<'a>(
+    listed: &str,
     place: &Place,
     found: &'a [FoundPlace],
 ) -> Option<(&'a FoundPlace, f64)> {
-    let station = matches!(place.category.as_deref(), Some("station" | "stop" | "port"));
     found
         .iter()
-        .filter(|f| same_name(name, &f.name))
-        // A station is only ever another station: a lodge of the same name isn't it.
-        .filter(|f| !station || f.kind == FoundPlaceKind::Stop)
+        .filter(|f| same_name(listed, &f.name))
         .map(|f| (f, distance_m(place.geo, [f.lat, f.lon])))
         .filter(|(_, metres)| *metres <= SAME_PLACE_M)
         .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// What map data has for a place's key near its pin, to pick a `listedAs` from.
+fn print_suggestions(key: &str, place: &Place, found: &[FoundPlace]) {
+    let mut near: Vec<(&FoundPlace, f64)> = found
+        .iter()
+        .map(|f| (f, distance_m(place.geo, [f.lat, f.lon])))
+        .filter(|(_, metres)| *metres <= SAME_PLACE_M)
+        .collect();
+    near.sort_by(|a, b| a.1.total_cmp(&b.1));
+    if near.is_empty() {
+        eprintln!("`{key}`: nothing found near its pin");
+        return;
+    }
+    eprintln!("`{key}`: if it's one of these, add its name as `listedAs`:");
+    for (f, metres) in near.iter().take(3) {
+        eprintln!(
+            "    {} `{}`, {} away",
+            kind_label(f.kind),
+            f.name,
+            format_distance(*metres)
+        );
+    }
 }
 
 /// Airports and parks are big: their match can sit far from any pin on them.
@@ -382,48 +350,21 @@ mod tests {
         }
     }
 
-    fn place(geo: [f64; 2], category: &str) -> Place {
-        taac_core::yaml::from_str(&format!(
-            "{{ geo: [{}, {}], category: {category} }}",
-            geo[0], geo[1]
-        ))
-        .unwrap()
+    fn place(geo: [f64; 2]) -> Place {
+        taac_core::yaml::from_str(&format!("{{ geo: [{}, {}] }}", geo[0], geo[1])).unwrap()
     }
 
     #[test]
-    fn searches_for_the_one_place_a_name_names() {
-        assert_eq!(
-            search_text("Izu-Nagaoka Station (Izu-Hakone Sunzu Line)"),
-            "Izu-Nagaoka"
-        );
-        assert_eq!(
-            search_text("Senso-ji Temple & Kaminarimon (Asakusa)"),
-            "Senso-ji"
-        );
-        assert_eq!(search_text("Kyoto Station"), "Kyoto");
+    fn a_listed_name_matches_only_itself_however_it_is_written() {
+        assert!(same_name("Izu-Nagaoka", "IZU-NAGAOKA"));
+        assert!(same_name("伊豆長岡", "伊豆長岡"));
+        assert!(!same_name("Shin-Yokohama", "Kita-shin-yokohama"));
+        assert!(!same_name("Mitakesan", "Mitake Sanso"));
     }
 
     #[test]
-    fn matches_names_by_what_identifies_them() {
-        assert!(same_name(
-            "Izu-Nagaoka Station (Izu-Hakone Sunzu Line)",
-            "IZU-NAGAOKA"
-        ));
-        assert!(same_name("Gotoku-ji Temple", "Gōtoku-ji Temple"));
-        assert!(same_name("Shuzenji Station", "Shuzenji"));
-        assert!(same_name("Kyoto Station (Shinkansen)", "Kyoto Sta."));
-        // Another Nagaoka, or a hotel named after the town, isn't the station.
-        assert!(!same_name("Izu-Nagaoka Station", "Nagaoka"));
-        assert!(!same_name(
-            "Izu-Nagaoka Station",
-            "Izu-nagaoka Hotel Tenbou"
-        ));
-        assert!(!same_name("Shin-Yokohama Station", "Kita-shin-yokohama"));
-    }
-
-    #[test]
-    fn a_far_pin_is_matched_to_the_stop_of_its_name() {
-        let ours = place([35.0337, 138.9306], "station");
+    fn a_far_pin_is_found_by_its_listed_name() {
+        let ours = place([35.0337, 138.9306]);
         let results = [
             found(
                 "Izu Nagaoka Post Office",
@@ -431,39 +372,22 @@ mod tests {
                 138.93372,
                 FoundPlaceKind::Place,
             ),
-            found("Izu-Nagaoka", 35.03992, 138.94756, FoundPlaceKind::Stop),
+            found("IZU-NAGAOKA", 35.03992, 138.94756, FoundPlaceKind::Stop),
         ];
-        let (m, metres) = closest_match(
-            "Izu-Nagaoka Station (Izu-Hakone Sunzu Line)",
-            &ours,
-            &results,
-        )
-        .unwrap();
-        assert_eq!(m.name, "Izu-Nagaoka");
+        let (m, metres) = listed_match("Izu-Nagaoka", &ours, &results).unwrap();
+        assert_eq!(m.name, "IZU-NAGAOKA");
         assert!((1500.0..2000.0).contains(&metres), "{metres}");
     }
 
     #[test]
-    fn a_station_is_only_matched_to_stops() {
-        let ours = place([35.7808, 139.1484], "station");
-        let results = [found(
-            "Mitake Sanso",
-            35.78508,
-            139.15139,
-            FoundPlaceKind::Place,
-        )];
-        assert!(closest_match("Mitakesan Station", &ours, &results).is_none());
-    }
-
-    #[test]
     fn a_namesake_far_away_is_another_place() {
-        let ours = place([35.6896, 139.7006], "station");
+        let ours = place([35.6896, 139.7006]);
         let results = [found(
             "Shinjuku Station",
             40.27784,
             -76.81468,
             FoundPlaceKind::Place,
         )];
-        assert!(closest_match("Shinjuku Station", &ours, &results).is_none());
+        assert!(listed_match("Shinjuku Station", &ours, &results).is_none());
     }
 }
