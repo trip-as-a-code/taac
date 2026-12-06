@@ -15,7 +15,7 @@ the first enabled plugin in `site.yaml` that offers it, then the plugins built i
 - **Plan routes** (`taac route plan`) and print ready-to-paste `taac/v1alpha4` YAML (`places:` and `itinerary:`).
 - **Find places by name** (`taac place find`, `taac place check`): see [Checking Places](#checking-places).
 - **Verify scheduled legs** (`taac route check` and `taac validate --online`): checks that a connection exists at the
-  declared time, compares duration, matches `transport.carrier` and `transport.number` exactly as the timetables name
+  declared time, checks the plan leaves enough time for the ride (walks to and from the platform aside), matches `transport.carrier` and `transport.number` exactly as the timetables name
   them (in `config.language`, English by default, where the feeds have it), handles far-future dates outside GTFS
   coverage gracefully, and suggests alternative departures when a route has changed.
 

@@ -116,6 +116,36 @@ pub fn search_time(start: &str, tolerance_mins: u32) -> String {
     )
 }
 
+/// The ride itself: from the first leg that isn't a walk to the last one, as
+/// (departure, Unix departure, seconds). Every itinerary walks to the
+/// platform and away from it, which a declared train or bus leg doesn't
+/// include. A route that is only walking (or a bike, a car) counts whole.
+fn ride(option: &RouteOption) -> (&str, Option<i64>, u64) {
+    let rides: Vec<&RouteLeg> = option
+        .legs
+        .iter()
+        .filter(|l| l.kind != RouteMode::Walk)
+        .collect();
+    if let (Some(first), Some(last)) = (rides.first(), rides.last())
+        && let (Some(start), Some(end)) = (
+            parse_rfc3339_unix(&first.start),
+            parse_rfc3339_unix(&last.end),
+        )
+        && end >= start
+    {
+        return (
+            &first.start,
+            Some(start),
+            u64::try_from(end - start).unwrap_or(0),
+        );
+    }
+    (
+        &option.start,
+        parse_rfc3339_unix(&option.start),
+        option.duration_secs,
+    )
+}
+
 /// What a route's legs report for one field (carriers, numbers), when any leg
 /// reports one; `None` means there's nothing to compare against.
 fn reported(option: &RouteOption, field: fn(&RouteLeg) -> Option<&str>) -> Option<Vec<&str>> {
@@ -153,8 +183,14 @@ fn number_matches(declared: &str, option: &RouteOption) -> Option<bool> {
     Some(found.iter().any(|f| names_match(declared, f)))
 }
 
+/// A walk, bike or car leg is only ever one of those the whole way: a bus
+/// ride with a walk to its stop isn't a walk.
 fn mode_matches(declared: RouteMode, option: &RouteOption) -> bool {
-    option.legs.iter().any(|l| l.kind == declared)
+    if is_direct_mode(declared) {
+        !option.legs.is_empty() && option.legs.iter().all(|l| l.kind == declared)
+    } else {
+        option.legs.iter().any(|l| l.kind == declared)
+    }
 }
 
 fn is_direct_mode(mode: RouteMode) -> bool {
@@ -183,6 +219,7 @@ pub fn verify_against_response(
             .iter()
             .chain(raw.itineraries.iter())
             .map(|it| convert_itinerary(it, req.from.name.as_deref(), req.to.name.as_deref()))
+            .filter(|opt| mode_matches(req.kind, opt))
             .collect()
     } else {
         raw.itineraries
@@ -237,32 +274,32 @@ pub fn verify_against_response(
         .map_or(0, |(idx, _)| idx);
 
     let best = &candidates[best_idx];
+    let (best_departure, best_start, best_secs) = ride(best);
     let mut issues = Vec::new();
     let mut schedule_mismatch = false;
     let mut service_mismatch = false;
 
-    // 1. Duration comparison.
-    if declared_duration_secs > 0 && best.duration_secs > 0 {
-        let diff = declared_duration_secs.abs_diff(best.duration_secs);
-        let pct_diff = diff.saturating_mul(100) / best.duration_secs.max(1);
+    // 1. Duration: a plan that leaves too little time. More than enough is
+    // slack the plan chose (a change of trains, a slow walk), not a mistake.
+    if declared_duration_secs > 0 && best_secs > declared_duration_secs {
+        let diff = best_secs - declared_duration_secs;
+        let pct_diff = diff.saturating_mul(100) / best_secs.max(1);
         let threshold = u64::from(req.duration_tolerance_pct.max(1));
         if diff >= MIN_DURATION_DIFF_SECS && pct_diff > threshold {
             let declared_mins = declared_duration_secs / 60;
-            let actual_mins = best.duration_secs / 60;
+            let actual_mins = best_secs / 60;
             issues.push(VerifyIssue {
                 code: "route.duration_mismatch".to_owned(),
                 severity: IssueSeverity::Warning,
                 message: format!(
-                    "declared duration is {declared_mins} min, but Transitous estimates {actual_mins} min"
+                    "declared duration is {declared_mins} min, but Transitous needs {actual_mins} min"
                 ),
             });
         }
     }
 
     // 2. Schedule alignment (for scheduled transit modes).
-    if !prefer_direct
-        && let (Some(decl_s), Some(best_s)) = (declared_start, parse_rfc3339_unix(&best.start))
-    {
+    if !prefer_direct && let (Some(decl_s), Some(best_s)) = (declared_start, best_start) {
         let shift_mins = decl_s.abs_diff(best_s) / 60;
         if shift_mins > u64::from(req.time_tolerance_mins) {
             schedule_mismatch = true;
@@ -271,7 +308,7 @@ pub fn verify_against_response(
                 severity: IssueSeverity::Warning,
                 message: format!(
                     "closest Transitous departure is at {} ({shift_mins} min from declared {})",
-                    best.start, req.start
+                    best_departure, req.start
                 ),
             });
         }
@@ -358,11 +395,12 @@ fn score_option(
     let carrier_penalty =
         u8::from(!req.carriers.is_empty() && carriers_match(&req.carriers, opt) == Some(false));
     let mode_penalty = u8::from(!mode_matches(req.kind, opt));
-    let start_diff = match (declared_start, parse_rfc3339_unix(&opt.start)) {
+    let (_, start, secs) = ride(opt);
+    let start_diff = match (declared_start, start) {
         (Some(d), Some(o)) => d.abs_diff(o),
         _ => u64::MAX / 2,
     };
-    let duration_diff = declared_duration_secs.abs_diff(opt.duration_secs);
+    let duration_diff = declared_duration_secs.abs_diff(secs);
     (
         mode_penalty,
         number_penalty,
@@ -497,27 +535,6 @@ mod tests {
     }
 
     #[test]
-    fn detects_duration_mismatch() {
-        let mut req = sample_req();
-        req.end = "2026-11-30T10:35:00Z".into(); // 90 min declared vs 10 min actual
-        let resp = sample_response(
-            "2026-11-30T09:05:00Z",
-            "2026-11-30T09:15:00Z",
-            600,
-            "CP - Comboios de Portugal",
-            "U 19001",
-        );
-        let result = verify_against_response(&resp, &req, None);
-        assert_eq!(result.status, VerifyStatus::Warning);
-        assert!(
-            result
-                .issues
-                .iter()
-                .any(|i| i.code == "route.duration_mismatch")
-        );
-    }
-
-    #[test]
     fn handles_far_future_dates_as_out_of_coverage() {
         let mut req = sample_req();
         req.start = "2027-06-15T09:05:00Z".into();
@@ -606,5 +623,98 @@ mod tests {
             "{:?}",
             result.issues
         );
+    }
+
+    #[test]
+    fn the_walks_to_and_from_the_platform_dont_count() {
+        let mut resp = sample_response(
+            "2026-11-30T09:05:00Z",
+            "2026-11-30T09:16:00Z",
+            660,
+            "CP - Comboios de Portugal",
+            "U19001",
+        );
+        let walk = |start: &str, end: &str| MotisLeg {
+            mode: "WALK".into(),
+            from: MotisPlace {
+                name: None,
+                lat: 38.7058,
+                lon: -9.1445,
+            },
+            to: MotisPlace {
+                name: None,
+                lat: 38.7058,
+                lon: -9.1445,
+            },
+            start_time: start.into(),
+            end_time: end.into(),
+            duration: Some(300),
+            agency_name: None,
+            route_short_name: None,
+            trip_short_name: None,
+            display_name: None,
+            headsign: None,
+        };
+        let itinerary = &mut resp.itineraries[0];
+        itinerary
+            .legs
+            .insert(0, walk("2026-11-30T08:57:00Z", "2026-11-30T09:05:00Z"));
+        itinerary
+            .legs
+            .push(walk("2026-11-30T09:16:00Z", "2026-11-30T09:24:00Z"));
+        itinerary.start_time = "2026-11-30T08:57:00Z".into();
+        itinerary.end_time = "2026-11-30T09:24:00Z".into();
+        // 27 minutes in all, 11 on the train.
+        itinerary.duration = Some(1620);
+
+        let mut req = sample_req();
+        req.end = "2026-11-30T09:16:00Z".into();
+        let result = verify_against_response(&resp, &req, None);
+        assert!(result.issues.is_empty(), "{:?}", result.issues);
+    }
+
+    #[test]
+    fn only_too_little_time_is_a_duration_mismatch() {
+        let mut req = sample_req();
+        // Declared 09:05-09:15; the train takes 35 minutes.
+        let slow = sample_response(
+            "2026-11-30T09:05:00Z",
+            "2026-11-30T09:40:00Z",
+            2100,
+            "CP - Comboios de Portugal",
+            "U19001",
+        );
+        let result = verify_against_response(&slow, &req, None);
+        assert!(issue_codes(&result).contains(&"route.duration_mismatch"));
+
+        // Declared 09:05-09:45 for a 10-minute train: slack, not a mistake.
+        req.end = "2026-11-30T09:45:00Z".into();
+        let quick = sample_response(
+            "2026-11-30T09:05:00Z",
+            "2026-11-30T09:15:00Z",
+            600,
+            "CP - Comboios de Portugal",
+            "U19001",
+        );
+        let result = verify_against_response(&quick, &req, None);
+        assert!(result.issues.is_empty(), "{:?}", result.issues);
+    }
+
+    #[test]
+    fn a_walk_isnt_checked_against_a_bus() {
+        let mut req = sample_req();
+        req.kind = RouteMode::Walk;
+        req.carriers.clear();
+        req.number = None;
+        // Only a train route comes back: there's no walk to compare with.
+        let resp = sample_response(
+            "2026-11-30T09:05:00Z",
+            "2026-11-30T09:10:00Z",
+            300,
+            "CP - Comboios de Portugal",
+            "U19001",
+        );
+        let result = verify_against_response(&resp, &req, None);
+        assert_eq!(issue_codes(&result), ["route.not_found"]);
     }
 }
