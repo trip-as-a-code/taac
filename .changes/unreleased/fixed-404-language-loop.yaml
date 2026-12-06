@@ -1,4 +1,0 @@
-kind: Fixed
-body: >-
-  A page that isn't found no longer reloads itself forever, with the notification bell flickering, for someone signed in whose language isn't English.
-time: 2026-12-05T15:48:22.000000000+02:00
