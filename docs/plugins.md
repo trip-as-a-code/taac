@@ -15,8 +15,9 @@ the first enabled plugin in `site.yaml` that offers it, then the plugins built i
 - **Plan routes** (`taac route plan`) and print ready-to-paste `taac/v1alpha4` YAML (`places:` and `itinerary:`).
 - **Find places by name** (`taac place find`, `taac place check`): see [Checking Places](#checking-places).
 - **Verify scheduled legs** (`taac route check` and `taac validate --online`): checks that a connection exists at the
-  declared time, compares duration, matches `transport.carrier` and `transport.number`, handles far-future dates
-  outside GTFS coverage gracefully, and suggests alternative departures when a route has changed.
+  declared time, compares duration, matches `transport.carrier` and `transport.number` exactly as the timetables name
+  them (in `config.language`, English by default, where the feeds have it), handles far-future dates outside GTFS
+  coverage gracefully, and suggests alternative departures when a route has changed.
 
 It's built into release binaries, so it works without any configuration. Building `taac` from source, run
 `task plugins` before `cargo build` to bundle it; the compiled plugin lands in `crates/taac-plugins/bundled/`.
@@ -35,6 +36,8 @@ plugins:
     config:
       # Optional: appended to the User-Agent header
       contact: you@example.org
+      # Optional: the language timetables name carriers and trains in, where the feeds have it (default en)
+      # language: en
       # Optional: a self-hosted MOTIS instance or staging; the sandbox follows it
       # baseUrl: https://staging.api.transitous.org/api
   # A plugin of your own, next to site.yaml, with an API key from the site's secrets.
@@ -100,19 +103,20 @@ instead of failing, so the offline results still count.
 
 ## Checking Places
 
-`taac place check` looks every place of a site or trip up by its name, near its own pin, and warns when the match is
-further than `--max-distance` metres (500 by default; more for airports and parks):
+`taac place check` looks up each place's [`listedAs`](trips.md#places) near its pin and warns when map data has no
+place of exactly that name there (`place.unlisted`), or has it further than `--max-distance` metres from the pin
+(`place.far`; 500 by default, more for airports and parks):
 
 ```bash
 taac place check site.yaml --max-requests 300
 ```
 
-- It searches for the one place a name names: `Shijo Station (Kyoto Metro Karasuma Line)` is searched as `Shijo`, and
-  `Senso-ji Temple & Kaminarimon` as `Senso-ji`. A station is only matched to a stop.
-- A match of the same name more than 20 km away is another place, not a wrong pin.
-- Places it can't match (a restaurant Transitous's map data doesn't name the same way) are counted, and listed with
-  `--verbose`; they need a look by hand.
-- Each place is one request, so a site with many places needs a higher `--max-requests`.
+- Names match exactly, however they're written: `IZU-NAGAOKA` is `Izu-Nagaoka`, `７０９` is `709`. Nothing is
+  guessed: `Shin-Yokohama` isn't `Kita-Shin-Yokohama`, and `Hikari 709` isn't `ひかり709号`.
+- A place of the same name more than 20 km away is another place, not a wrong pin.
+- Places without `listedAs` aren't checked. `--suggest` looks them up by their key and prints what map data has near
+  each pin, to choose a `listedAs` from; suggestions never fail the check.
+- Each place looked up is one request, so a site with many places needs a higher `--max-requests`.
 
 `taac place find "Izu-Nagaoka Station" --near 35.03,138.94` prints what it finds as `places:` YAML.
 

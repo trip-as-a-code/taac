@@ -1,8 +1,8 @@
 //! Pure route verification logic comparing a declared trip leg against Transitous results.
 
 use taac_plugin_api::{
-    IssueSeverity, RouteMode, RouteOption, VerifyIssue, VerifyRouteRequest, VerifyRouteResponse,
-    VerifyStatus,
+    IssueSeverity, RouteLeg, RouteMode, RouteOption, VerifyIssue, VerifyRouteRequest,
+    VerifyRouteResponse, VerifyStatus, names_match,
 };
 
 use crate::motis::{MotisPlanResponse, attribution, convert_itinerary};
@@ -116,44 +116,41 @@ pub fn search_time(start: &str, tolerance_mins: u32) -> String {
     )
 }
 
-fn normalize_token(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
+/// What a route's legs report for one field (carriers, numbers), when any leg
+/// reports one; `None` means there's nothing to compare against.
+fn reported(option: &RouteOption, field: fn(&RouteLeg) -> Option<&str>) -> Option<Vec<&str>> {
+    let found: Vec<&str> = option
+        .legs
+        .iter()
+        .filter_map(field)
+        .filter(|f| !f.trim().is_empty())
+        .collect();
+    (!found.is_empty()).then_some(found)
 }
 
-fn carrier_matches(declared: &str, option: &RouteOption) -> bool {
-    let want = normalize_token(declared);
-    if want.is_empty() {
-        return true;
-    }
-    option.legs.iter().any(|leg| {
-        leg.carrier.as_deref().is_some_and(|c| {
-            let got = normalize_token(c);
-            !got.is_empty() && (got.contains(&want) || want.contains(&got))
-        })
-    })
+fn leg_carrier(leg: &RouteLeg) -> Option<&str> {
+    leg.carrier.as_deref()
 }
 
-fn number_matches(declared: &str, option: &RouteOption) -> bool {
-    let want = normalize_token(declared);
-    if want.is_empty() {
-        return true;
-    }
-    option.legs.iter().any(|leg| {
-        leg.number.as_deref().is_some_and(|n| {
-            let got = normalize_token(n);
-            !got.is_empty() && (got == want || got.contains(&want) || want.contains(&got))
-                // `Hikari 709` against `ひかり709号`: the same train in another script.
-                || digits(n).is_some_and(|d| digits(declared) == Some(d))
-        })
-    })
+fn leg_number(leg: &RouteLeg) -> Option<&str> {
+    leg.number.as_deref()
 }
 
-fn digits(s: &str) -> Option<String> {
-    let d: String = s.chars().filter(char::is_ascii_digit).collect();
-    (!d.is_empty()).then_some(d)
+/// Every declared carrier runs part of the route; `None` when the route
+/// reports no carrier at all (a walk, a car).
+fn carriers_match(declared: &[String], option: &RouteOption) -> Option<bool> {
+    let found = reported(option, leg_carrier)?;
+    Some(
+        declared
+            .iter()
+            .all(|c| found.iter().any(|f| names_match(c, f))),
+    )
+}
+
+/// The declared number is one of the route's; `None` when it reports none.
+fn number_matches(declared: &str, option: &RouteOption) -> Option<bool> {
+    let found = reported(option, leg_number)?;
+    Some(found.iter().any(|f| names_match(declared, f)))
 }
 
 fn mode_matches(declared: RouteMode, option: &RouteOption) -> bool {
@@ -280,50 +277,47 @@ pub fn verify_against_response(
         }
     }
 
-    // 3. Carrier matching.
-    if let Some(carrier) = req.carrier.as_deref().filter(|s| !s.trim().is_empty())
-        && !carrier_matches(carrier, best)
-    {
+    // 3. Carriers, compared exactly as timetables name them.
+    let declared_carriers: Vec<String> = req
+        .carriers
+        .iter()
+        .filter(|c| !c.trim().is_empty())
+        .cloned()
+        .collect();
+    if !declared_carriers.is_empty() && carriers_match(&declared_carriers, best) == Some(false) {
         service_mismatch = true;
-        let found: Vec<&str> = best
-            .legs
-            .iter()
-            .filter_map(|l| l.carrier.as_deref())
-            .collect();
-        let detail = if found.is_empty() {
-            "none reported".to_owned()
-        } else {
-            found.join(", ")
+        let found = reported(best, leg_carrier).unwrap_or_default();
+        let declared = declared_carriers.join("`, `");
+        let hint = match (found.as_slice(), declared_carriers.as_slice()) {
+            ([one], [ours]) => format!("`carrier: {{ name: {one}, display: {ours} }}`"),
+            _ => "each carrier as `{ name: <Transitous's>, display: <yours> }`".to_owned(),
         };
         issues.push(VerifyIssue {
             code: "route.carrier_mismatch".to_owned(),
             severity: IssueSeverity::Warning,
             message: format!(
-                "declared carrier `{carrier}` does not match Transitous result ({detail})"
+                "declared carrier `{declared}` isn't what Transitous names it (`{}`); if it's the same, write {hint}",
+                found.join("`, `")
             ),
         });
     }
 
-    // 4. Route/train/bus number matching.
+    // 4. Route/train/bus number, compared exactly as timetables name it.
     if let Some(number) = req.number.as_deref().filter(|s| !s.trim().is_empty())
-        && !number_matches(number, best)
+        && number_matches(number, best) == Some(false)
     {
         service_mismatch = true;
-        let found: Vec<&str> = best
-            .legs
-            .iter()
-            .filter_map(|l| l.number.as_deref())
-            .collect();
-        let detail = if found.is_empty() {
-            "none reported".to_owned()
-        } else {
-            found.join(", ")
+        let found = reported(best, leg_number).unwrap_or_default();
+        let hint = match found.as_slice() {
+            [one] => format!("`number: {{ name: {one}, display: {number} }}`"),
+            _ => format!("`number: {{ name: <Transitous's>, display: {number} }}`"),
         };
         issues.push(VerifyIssue {
             code: "route.number_mismatch".to_owned(),
             severity: IssueSeverity::Warning,
             message: format!(
-                "declared service number `{number}` does not match Transitous result ({detail})"
+                "declared service number `{number}` isn't what Transitous names it (`{}`); if it's the same, write {hint}",
+                found.join("`, `")
             ),
         });
     }
@@ -359,13 +353,10 @@ fn score_option(
     let number_penalty = u8::from(
         req.number
             .as_deref()
-            .is_some_and(|n| !n.trim().is_empty() && !number_matches(n, opt)),
+            .is_some_and(|n| !n.trim().is_empty() && number_matches(n, opt) == Some(false)),
     );
-    let carrier_penalty = u8::from(
-        req.carrier
-            .as_deref()
-            .is_some_and(|c| !c.trim().is_empty() && !carrier_matches(c, opt)),
-    );
+    let carrier_penalty =
+        u8::from(!req.carriers.is_empty() && carriers_match(&req.carriers, opt) == Some(false));
     let mode_penalty = u8::from(!mode_matches(req.kind, opt));
     let start_diff = match (declared_start, parse_rfc3339_unix(&opt.start)) {
         (Some(d), Some(o)) => d.abs_diff(o),
@@ -403,7 +394,7 @@ mod tests {
             start: "2026-11-30T09:05:00Z".into(),
             end: "2026-11-30T09:15:00Z".into(),
             kind: RouteMode::Train,
-            carrier: Some("CP".into()),
+            carriers: vec!["CP".into()],
             number: Some("U 19001".into()),
             time_tolerance_mins: 15,
             duration_tolerance_pct: 50,
@@ -555,23 +546,63 @@ mod tests {
         assert_eq!(search_time("not a time", 15), "not a time");
     }
 
+    fn issue_codes(result: &VerifyRouteResponse) -> Vec<&str> {
+        result.issues.iter().map(|i| i.code.as_str()).collect()
+    }
+
     #[test]
-    fn matches_a_train_number_written_in_another_script() {
+    fn a_number_in_another_script_is_a_different_name() {
+        let resp = sample_response(
+            "2026-11-30T09:05:00Z",
+            "2026-11-30T09:15:00Z",
+            600,
+            "JR",
+            "ひかり709号",
+        );
         let mut req = sample_req();
+        req.carriers = vec!["JR".to_owned()];
         req.number = Some("Hikari 709".to_owned());
+        let result = verify_against_response(&resp, &req, None);
+        assert_eq!(issue_codes(&result), ["route.number_mismatch"]);
+        assert!(
+            result.issues[0]
+                .message
+                .contains("`number: { name: ひかり709号, display: Hikari 709 }`"),
+            "{}",
+            result.issues[0].message
+        );
+
+        req.number = Some("ひかり709号".to_owned());
+        let result = verify_against_response(&resp, &req, None);
+        assert!(result.issues.is_empty(), "{:?}", result.issues);
+    }
+
+    #[test]
+    fn every_declared_carrier_runs_part_of_the_route() {
         let resp = sample_response(
             "2026-11-30T09:05:00Z",
             "2026-11-30T09:15:00Z",
             600,
             "CP - Comboios de Portugal",
-            "ひかり709号",
+            "U19001",
         );
+        let mut req = sample_req();
+        req.carriers = vec!["CP".to_owned(), "Carris".to_owned()];
+        let result = verify_against_response(&resp, &req, None);
+        assert_eq!(issue_codes(&result), ["route.carrier_mismatch"]);
+    }
+
+    #[test]
+    fn nothing_reported_means_nothing_to_compare() {
+        let resp = sample_response("2026-11-30T09:05:00Z", "2026-11-30T09:15:00Z", 600, "", "");
+        let mut req = sample_req();
+        req.carriers = vec!["Taxi".to_owned()];
+        req.number = None;
         let result = verify_against_response(&resp, &req, None);
         assert!(
-            !result
-                .issues
+            !issue_codes(&result)
                 .iter()
-                .any(|i| i.code == "route.number_mismatch"),
+                .any(|c| c.ends_with("carrier_mismatch") || c.ends_with("number_mismatch")),
             "{:?}",
             result.issues
         );

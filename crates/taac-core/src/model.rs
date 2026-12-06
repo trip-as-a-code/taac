@@ -197,6 +197,10 @@ pub struct Place {
     pub name: String,
     /// `[latitude, longitude]`, WGS 84.
     pub geo: [f64; 2],
+    /// The name exactly as map data lists it (`伊豆長岡`), when the key reads
+    /// differently: `taac place check` compares it against map data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listed_as: Option<String>,
     /// Free-form; well-known values get dedicated icons: airport, station,
     /// stop, port, hotel, ryokan, temple, shrine, garden, nature, museum,
     /// shopping, food, historic, attraction, viewpoint, onsen. Trains, buses,
@@ -693,14 +697,96 @@ impl ItemKind {
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Transport {
+    /// Who runs it, as timetables name them; a list when several do (a
+    /// line running through onto another company's tracks).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub carrier: Option<String>,
-    /// Flight or train number, e.g. `AY61`, `Hikari 645`.
+    pub carrier: Option<Carriers>,
+    /// Flight or train number as timetables name it, e.g. `AY61`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub number: Option<String>,
+    pub number: Option<Named>,
     /// What a `ride` is on; a rental service goes in `carrier`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vehicle: Option<Vehicle>,
+}
+
+impl Transport {
+    /// The carriers' names as timetables give them.
+    pub fn carrier_names(&self) -> Vec<String> {
+        self.carrier
+            .as_ref()
+            .map_or_default(|c| c.all().iter().map(|n| n.name().to_owned()).collect())
+    }
+
+    /// The carriers as people read them, joined.
+    pub fn carrier_display(&self) -> Option<String> {
+        self.carrier.as_ref().map(|c| {
+            c.all()
+                .iter()
+                .map(|n| n.display())
+                .collect::<Vec<_>>()
+                .join(" / ")
+        })
+    }
+
+    pub fn number_name(&self) -> Option<&str> {
+        self.number.as_ref().map(Named::name)
+    }
+
+    pub fn number_display(&self) -> Option<&str> {
+        self.number.as_ref().map(Named::display)
+    }
+}
+
+/// A name exactly as an outside source gives it (a timetable, map data),
+/// which checks compare against that source. Written as `{ name, display }`
+/// when people should read something else, such as `{ name: ひかり709号,
+/// display: Hikari 709 }`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Named {
+    Plain(String),
+    WithDisplay(NamedWithDisplay),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NamedWithDisplay {
+    /// Exactly as the source gives it.
+    pub name: String,
+    /// What people read instead.
+    pub display: String,
+}
+
+impl Named {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Plain(name) | Self::WithDisplay(NamedWithDisplay { name, .. }) => name,
+        }
+    }
+
+    pub fn display(&self) -> &str {
+        match self {
+            Self::Plain(name) => name,
+            Self::WithDisplay(n) => &n.display,
+        }
+    }
+}
+
+/// One carrier, or several running the same leg.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Carriers {
+    One(Named),
+    Many(Vec<Named>),
+}
+
+impl Carriers {
+    pub fn all(&self) -> Vec<&Named> {
+        match self {
+            Self::One(n) => vec![n],
+            Self::Many(list) => list.iter().collect(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]

@@ -5,6 +5,7 @@
 //! (`plugins/*`) can share exact wire types.
 
 use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
 
 /// Current plugin protocol version.
 pub const PLUGIN_API_VERSION: &str = "taac-plugin/v1";
@@ -95,6 +96,31 @@ pub struct PluginInfo {
     /// Limits for the services the plugin calls.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fair_use: Vec<FairUse>,
+}
+
+/// The words of a name, written the same way however it was typed: Unicode
+/// compatibility form (full-width `７０９` is `709`), lower case, split at
+/// anything that isn't a letter or digit. Only the writing changes, never
+/// what the name says: other scripts stay as they are.
+pub fn name_words(name: &str) -> Vec<String> {
+    name.nfkc()
+        .collect::<String>()
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Whether a source's name is the one declared: the same once spacing and
+/// punctuation are dropped (`U 19001` is `U19001`), or every word of the
+/// declared name is a word of the source's (`Keikyu` is `京浜急行電鉄 Keikyu
+/// Corporation`). `IC 709` isn't `ICE 709`, and `Hikari 709` isn't `ひかり709号`.
+pub fn names_match(declared: &str, reported: &str) -> bool {
+    let reported = name_words(reported);
+    let declared = name_words(declared);
+    !declared.is_empty()
+        && (declared.concat() == reported.concat() || declared.iter().all(|w| reported.contains(w)))
 }
 
 /// A geographic point with an optional human-readable name.
@@ -227,8 +253,10 @@ pub struct VerifyRouteRequest {
     /// Declared RFC 3339 arrival timestamp.
     pub end: String,
     pub kind: RouteMode,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub carrier: Option<String>,
+    /// Carriers exactly as timetables name them; each one runs part of the leg.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub carriers: Vec<String>,
+    /// The service number exactly as timetables name it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub number: Option<String>,
     /// Acceptable departure/arrival shift in minutes before emitting a warning.
@@ -341,4 +369,24 @@ pub struct PlaceSearchResponse {
     pub places: Vec<FoundPlace>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attribution: Option<Attribution>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_match_word_for_word_however_they_are_written() {
+        assert!(names_match("Keikyu", "京浜急行電鉄 Keikyu Corporation"));
+        assert!(names_match("ひかり709号", "ひかり７０９号"));
+        assert!(names_match("U 19001", "u-19001"));
+        assert!(names_match("U 19001", "U19001"));
+        assert!(!names_match("IC 709", "ICE 709"));
+        assert!(!names_match("Hikari 709", "ひかり709号"));
+        assert!(!names_match(
+            "Toei",
+            "Tokyo Metropolitan Bureau of Transportation"
+        ));
+        assert!(!names_match("", "anything"));
+    }
 }

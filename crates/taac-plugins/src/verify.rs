@@ -127,8 +127,14 @@ where
                 start: start.to_string(),
                 end: end.to_string(),
                 kind,
-                carrier: item.transport.as_ref().and_then(|t| t.carrier.clone()),
-                number: item.transport.as_ref().and_then(|t| t.number.clone()),
+                carriers: item
+                    .transport
+                    .as_ref()
+                    .map_or_default(taac_core::model::Transport::carrier_names),
+                number: item
+                    .transport
+                    .as_ref()
+                    .and_then(|t| t.number_name().map(str::to_owned)),
                 time_tolerance_mins: 15,
                 duration_tolerance_pct: 50,
             };

@@ -20,7 +20,7 @@ mod wasm {
     use crate::geocode::{build_geocode_url, parse_geocode_response};
     use crate::motis::{
         DEFAULT_BASE_URL, DEFAULT_PLAN_PATH, DEFAULT_USER_AGENT, MotisPlanResponse, build_plan_url,
-        parse_plan_response, plugin_info,
+        encode_query_component, parse_plan_response, plugin_info,
     };
     use crate::verify::{search_time, verify_against_response};
 
@@ -39,7 +39,13 @@ mod wasm {
 
     fn fetch_plan(req: &PlanRouteRequest) -> FnResult<String> {
         let plan_path = cfg("planPath", &cfg("plan_path", DEFAULT_PLAN_PATH));
-        fetch(&build_plan_url(&base_url(), &plan_path, req))
+        // Names in this language where the feeds have them; checks compare
+        // against what comes back, so trips name carriers the same way.
+        let language = encode_query_component(&cfg("language", "en"));
+        fetch(&format!(
+            "{}&language={language}",
+            build_plan_url(&base_url(), &plan_path, req)
+        ))
     }
 
     fn fetch(url: &str) -> FnResult<String> {

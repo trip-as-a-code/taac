@@ -50,6 +50,10 @@ places:
 Everything else refers to a place by its name. Places with a `radius` are areas, which bases, passes and ideas use.
 Flights, trains, buses and ferries board at stations, stops, ports and airports only, so give those a `category`.
 
+When map data names a place differently from its key, `listedAs` holds the name exactly as map data lists it, in
+whatever script: `Izu-Nagaoka Station: { geo: [35.03992, 138.94756], category: station, listedAs: 伊豆長岡 }`.
+[`taac place check`](plugins.md#checking-places) compares it against map data; the key stays what people read.
+
 ## The Itinerary
 
 ```yaml
@@ -92,6 +96,11 @@ Every move between two different places needs a way there, so taac can tell when
   places: [Cais do Sodré, Belém]
   transport: { vehicle: bicycle, carrier: GIRA } # bicycle or scooter; a rental is its carrier
 ```
+
+`carrier` and `number` are written exactly as timetables name them, so [`taac route check`](plugins.md) can compare
+them. Where people should read something else, give both: `number: { name: ひかり709号, display: Hikari 709 }`. The
+site, calendars and itineraries show `display`; search finds either. A leg run by several carriers lists them all:
+`carrier: [{ name: Tokyo Metropolitan Bureau of Transportation, display: Toei }, Tokyo Metro]`.
 
 ### Free Time
 
