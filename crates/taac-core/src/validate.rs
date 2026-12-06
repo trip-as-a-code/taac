@@ -1017,7 +1017,7 @@ impl Validator<'_> {
                 {
                     continue;
                 }
-                let connected = trip
+                let mut legs: Vec<&Item> = trip
                     .itinerary
                     .iter()
                     .filter(|i| trip.participants(i).contains(&member.id.as_str()))
@@ -1025,12 +1025,21 @@ impl Validator<'_> {
                     // Only a journey moves anyone: an activity naming both
                     // places doesn't say how they got there.
                     .filter(|i| i.kind.is_journey())
-                    .any(|i| {
-                        let places = trip.item_places(i);
-                        let start = places.iter().position(|(_, p)| within(p, &a.place));
-                        let end = places.iter().rposition(|(_, p)| within(p, &b.place));
-                        matches!((start, end), (Some(s), Some(e)) if s < e)
-                    });
+                    .collect();
+                legs.sort_by_key(|i| i.sort_key());
+                // Legs chain: one that sets off from anywhere an earlier one
+                // got to carries on from there (a local train to the Shinkansen).
+                let mut reached = vec![&a.place];
+                for leg in legs {
+                    let places = trip.item_places(leg);
+                    let from = places
+                        .iter()
+                        .position(|(_, p)| reached.iter().any(|r| within(p, r) || within(r, p)));
+                    if let Some(from) = from {
+                        reached.extend(places[from + 1..].iter().map(|(_, p)| *p));
+                    }
+                }
+                let connected = reached[1..].iter().any(|p| within(p, &b.place));
                 if !connected {
                     covered.push((member.id.clone(), a.to, b.from));
                     match gaps.iter_mut().find(|(k, _)| *k == (ai, bi)) {
@@ -1845,6 +1854,7 @@ places:
   kyoto: {{ geo: [35.01, 135.77], radius: 12000 }}
   flat: {{ geo: [35.70, 139.80] }}
   ryokan: {{ geo: [35.00, 135.76] }}
+  nagoya: {{ geo: [35.17, 136.88] }}
 {extra}
 itinerary:
 {itinerary}"
@@ -2007,6 +2017,29 @@ ideas:
             activity.iter().any(|d| d.code == "route.gap"),
             "{activity:?}"
         );
+    }
+
+    #[test]
+    fn legs_that_connect_take_people_between_bases() {
+        let bases = "bases:
+  - { title: t, place: tokyo, from: 2027-01-01, to: 2027-01-01 }
+  - { title: k, place: kyoto, from: 2027-01-02, to: 2027-01-02 }";
+        let chained = check_with(
+            bases,
+            "  - { kind: train, title: local, start: 2027-01-02T09:00:00+09:00, end: 2027-01-02T10:00:00+09:00, who: [everyone], places: [flat, nagoya] }
+  - { kind: train, title: shinkansen, start: 2027-01-02T10:15:00+09:00, end: 2027-01-02T11:00:00+09:00, who: [everyone], places: [nagoya, ryokan] }",
+        );
+        assert!(
+            !chained.iter().any(|d| d.code == "route.gap"),
+            "{chained:?}"
+        );
+        // Legs that don't meet still leave a gap.
+        let apart = check_with(
+            bases,
+            "  - { kind: train, title: local, start: 2027-01-02T09:00:00+09:00, end: 2027-01-02T10:00:00+09:00, who: [everyone], places: [flat, nagoya] }
+  - { kind: train, title: other, start: 2027-01-02T10:15:00+09:00, end: 2027-01-02T11:00:00+09:00, who: [everyone], places: [ryokan, kyoto] }",
+        );
+        assert!(apart.iter().any(|d| d.code == "route.gap"), "{apart:?}");
     }
 
     #[test]

@@ -1,0 +1,3 @@
+kind: Fixed
+body: Moving between bases no longer warns when legs that connect take people there, like a local train to the Shinkansen and the Shinkansen on, instead of one plan from base to base.
+time: 2026-12-06T16:08:14+02:00
