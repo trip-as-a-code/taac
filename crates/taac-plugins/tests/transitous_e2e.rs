@@ -186,6 +186,7 @@ fn transitous_wasm_plan_verify_cache_and_sandbox() {
         arrive_by: false,
         modes: vec![RouteMode::Train],
         num_itineraries: 3,
+        max_direct_secs: None,
     };
     let plan_resp = plugin.plan_route(&plan_req).expect("plan_route");
     assert_eq!(plan_resp.itineraries.len(), 1);

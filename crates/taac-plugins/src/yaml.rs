@@ -155,6 +155,7 @@ mod tests {
                 duration_secs: 420,
                 carrier: Some("CP".into()),
                 number: Some("U 19001".into()),
+                names: Vec::new(),
                 headsign: Some("Cascais".into()),
                 vehicle: None,
             }],

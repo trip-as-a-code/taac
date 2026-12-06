@@ -162,8 +162,21 @@ fn leg_carrier(leg: &RouteLeg) -> Option<&str> {
     leg.carrier.as_deref()
 }
 
-fn leg_number(leg: &RouteLeg) -> Option<&str> {
-    leg.number.as_deref()
+/// Every name the route's legs give their services; `None` when there are none.
+fn reported_numbers(option: &RouteOption) -> Option<Vec<&str>> {
+    let found: Vec<&str> = option
+        .legs
+        .iter()
+        .flat_map(|l| {
+            if l.names.is_empty() {
+                l.number.as_deref().into_iter().collect::<Vec<_>>()
+            } else {
+                l.names.iter().map(String::as_str).collect()
+            }
+        })
+        .filter(|n| !n.trim().is_empty())
+        .collect();
+    (!found.is_empty()).then_some(found)
 }
 
 /// Every declared carrier runs part of the route; `None` when the route
@@ -179,7 +192,7 @@ fn carriers_match(declared: &[String], option: &RouteOption) -> Option<bool> {
 
 /// The declared number is one of the route's; `None` when it reports none.
 fn number_matches(declared: &str, option: &RouteOption) -> Option<bool> {
-    let found = reported(option, leg_number)?;
+    let found = reported_numbers(option)?;
     Some(found.iter().any(|f| names_match(declared, f)))
 }
 
@@ -344,7 +357,8 @@ pub fn verify_against_response(
         && number_matches(number, best) == Some(false)
     {
         service_mismatch = true;
-        let found = reported(best, leg_number).unwrap_or_default();
+        // Suggest the name the timetable shows; any of its names would match.
+        let found = reported(best, |l| l.number.as_deref()).unwrap_or_default();
         let hint = match found.as_slice() {
             [one] => format!("`number: {{ name: {one}, display: {number} }}`"),
             _ => format!("`number: {{ name: <Transitous's>, display: {number} }}`"),
@@ -716,5 +730,22 @@ mod tests {
         );
         let result = verify_against_response(&resp, &req, None);
         assert_eq!(issue_codes(&result), ["route.not_found"]);
+    }
+
+    #[test]
+    fn a_train_matches_by_its_own_name_too() {
+        let mut resp = sample_response(
+            "2026-11-30T09:05:00Z",
+            "2026-11-30T09:15:00Z",
+            600,
+            "Tobu Railway",
+            "TS",
+        );
+        resp.itineraries[0].legs[0].trip_short_name = Some("1037 Kegon 37".into());
+        let mut req = sample_req();
+        req.carriers = vec!["Tobu Railway".to_owned()];
+        req.number = Some("Kegon 37".to_owned());
+        let result = verify_against_response(&resp, &req, None);
+        assert!(result.issues.is_empty(), "{:?}", result.issues);
     }
 }

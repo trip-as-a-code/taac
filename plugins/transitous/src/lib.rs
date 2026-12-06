@@ -22,7 +22,7 @@ mod wasm {
         DEFAULT_BASE_URL, DEFAULT_PLAN_PATH, DEFAULT_USER_AGENT, MotisPlanResponse, build_plan_url,
         encode_query_component, parse_plan_response, plugin_info,
     };
-    use crate::verify::{search_time, verify_against_response};
+    use crate::verify::{parse_rfc3339_unix, search_time, verify_against_response};
 
     fn cfg(key: &str, default: &str) -> String {
         config::get(key)
@@ -96,6 +96,14 @@ mod wasm {
             arrive_by: false,
             modes: vec![req.kind],
             num_itineraries: 5,
+            // A walk, bike or car leg may be long: let the route run to twice
+            // the plan's time, and an hour at least.
+            max_direct_secs: match (parse_rfc3339_unix(&req.start), parse_rfc3339_unix(&req.end)) {
+                (Some(start), Some(end)) if end > start => u64::try_from(end - start)
+                    .ok()
+                    .map(|secs| (secs * 2).max(3600)),
+                _ => None,
+            },
         };
         let body = fetch_plan(&plan_req)?;
         let raw: MotisPlanResponse = serde_json::from_str(&body)?;

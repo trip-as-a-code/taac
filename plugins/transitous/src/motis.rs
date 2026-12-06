@@ -82,6 +82,9 @@ pub fn build_plan_url(base_url: &str, plan_path: &str, req: &PlanRouteRequest) -
             req.num_itineraries.clamp(1, 10).to_string(),
         ),
     ];
+    if let Some(secs) = req.max_direct_secs {
+        params.push(("maxDirectTime".to_owned(), secs.to_string()));
+    }
 
     if !req.modes.is_empty() {
         let mut transit_modes: Vec<&'static str> = Vec::new();
@@ -249,6 +252,22 @@ pub fn convert_itinerary(
                 duration_secs: leg.duration.unwrap_or(0),
                 carrier: non_empty(leg.agency_name.clone()),
                 number,
+                names: {
+                    let mut names: Vec<String> = Vec::new();
+                    for name in [
+                        &leg.display_name,
+                        &leg.trip_short_name,
+                        &leg.route_short_name,
+                    ]
+                    .into_iter()
+                    .filter_map(|n| non_empty(n.clone()))
+                    {
+                        if !names.contains(&name) {
+                            names.push(name);
+                        }
+                    }
+                    names
+                },
                 headsign: non_empty(leg.headsign.clone()),
                 vehicle: vehicle.map(str::to_owned),
             }
@@ -327,6 +346,7 @@ mod tests {
             arrive_by: false,
             modes: vec![RouteMode::Train, RouteMode::Walk],
             num_itineraries: 3,
+            max_direct_secs: None,
         };
         let url = build_plan_url(DEFAULT_BASE_URL, DEFAULT_PLAN_PATH, &req);
         assert!(url.starts_with("https://api.transitous.org/api/v1/plan?"));
@@ -387,6 +407,7 @@ mod tests {
             arrive_by: false,
             modes: vec![],
             num_itineraries: 3,
+            max_direct_secs: None,
         };
         let resp = parse_plan_response(json, &req).unwrap();
         assert_eq!(resp.itineraries.len(), 1);
@@ -402,5 +423,28 @@ mod tests {
         assert_eq!(opt.legs[0].number.as_deref(), Some("U 19001"));
         assert_eq!(opt.legs[1].kind, RouteMode::Walk);
         assert_eq!(opt.legs[1].to.name, "Pastéis de Belém");
+    }
+
+    #[test]
+    fn asks_for_long_walks_when_told() {
+        let req = PlanRouteRequest {
+            from: GeoPoint {
+                lat: 36.7486,
+                lon: 139.5872,
+                name: None,
+            },
+            to: GeoPoint {
+                lat: 36.74809,
+                lon: 139.61993,
+                name: None,
+            },
+            time: "2026-12-18T14:00:00+09:00".into(),
+            arrive_by: false,
+            modes: vec![RouteMode::Walk],
+            num_itineraries: 1,
+            max_direct_secs: Some(3600),
+        };
+        let url = build_plan_url(DEFAULT_BASE_URL, DEFAULT_PLAN_PATH, &req);
+        assert!(url.contains("maxDirectTime=3600"), "{url}");
     }
 }
