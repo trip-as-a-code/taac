@@ -133,7 +133,6 @@ pub struct TripExport {
     pub days: Vec<DayExport>,
     pub budget: Budget,
     pub packing: Vec<PackingCategoryExport>,
-    pub overlays: Vec<OverlayExport>,
     /// Each secret the trip names, with the member ids it belongs to; empty
     /// when the site has no secret sources.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -508,12 +507,6 @@ pub struct PackingItemExport {
     pub bag: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct OverlayExport {
-    pub name: String,
-    pub data: serde_json::Value,
 }
 
 #[derive(Debug, Serialize)]
@@ -1002,14 +995,6 @@ pub fn export_trip(trip: &Trip, diagnostics: Vec<Diagnostic>, has_sources: bool)
                         notes: item.details().2.map(str::to_owned),
                     })
                     .collect(),
-            })
-            .collect(),
-        overlays: trip
-            .overlays
-            .iter()
-            .map(|o| OverlayExport {
-                name: o.name.clone(),
-                data: o.data.clone(),
             })
             .collect(),
         secrets: if has_sources {

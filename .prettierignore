@@ -7,5 +7,4 @@ schema/
 .changes/
 CHANGELOG.md
 package-lock.json
-examples/**/overlays/
 deploy/helm/*/templates/

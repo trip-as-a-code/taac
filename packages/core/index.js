@@ -12,7 +12,7 @@ function init() {
   }
 }
 
-const WANTED = /\.(ya?ml|json|geojson)$/i
+const WANTED = /\.ya?ml$/i
 const SKIP = new Set(['node_modules', 'target', 'dist'])
 
 function walk(dir, out) {
@@ -46,12 +46,8 @@ export function collectFiles(inputPath) {
     for (const trip of trips) {
       if (!existsSync(trip)) continue
       if (statSync(trip).isDirectory()) walk(trip, paths)
-      else {
-        add(trip)
-        for (const overlay of wasm.overlayPaths(readFileSync(trip, 'utf8'))) add(resolve(dirname(trip), overlay))
-      }
+      else add(trip)
     }
-    if (!isSite) for (const overlay of wasm.overlayPaths(content)) add(resolve(root, overlay))
   }
 
   const files = {}

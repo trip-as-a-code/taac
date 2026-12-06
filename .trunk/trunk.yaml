@@ -51,11 +51,6 @@ lint:
         - prettier
       paths:
         - schema/**
-    # Third-party map data, kept byte-for-byte.
-    - linters:
-        - ALL
-      paths:
-        - examples/**/overlays/**
     # The PR template opens with H2s, the issue templates with front matter, and the license is its standard text.
     - linters:
         - markdownlint

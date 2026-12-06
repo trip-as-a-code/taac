@@ -2,7 +2,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 
-import type { FeatureCollection, GeoJSON } from 'geojson'
+import type { FeatureCollection } from 'geojson'
 import type { GeoJSONSource, LngLatBoundsLike, Map as MapLibre, Marker, Popup } from 'maplibre-gl'
 
 import type { Facts } from '@/lib/facts'
@@ -47,7 +47,6 @@ interface MapData {
     to: string
     people: string[]
   }[]
-  overlays: { name: string; data: { type: string; features?: unknown[] } }[]
 }
 
 const STYLES = {
@@ -94,20 +93,8 @@ export async function setupMap() {
   /** With a day picked, its plans are the focus; the rest of the trip stays as faint context. */
   const focused = (items: string[]) => (state.day ? items.filter((id) => data.items[id]!.date === state.day) : items)
 
-  // Overlays and routes are re-added whenever the style (light/dark) loads.
+  // Areas and routes are re-added whenever the style (light/dark) loads.
   const addLayers = () => {
-    for (const [index, overlay] of data.overlays.entries()) {
-      const id = `overlay-${index}`
-      if (instance.getSource(id)) continue
-      instance.addSource(id, { type: 'geojson', data: overlay.data as GeoJSON })
-      instance.addLayer({
-        id,
-        type: 'line',
-        source: id,
-        filter: ['==', ['geometry-type'], 'LineString'],
-        paint: { 'line-color': '#8e8e93', 'line-width': 1.5, 'line-opacity': 0.55, 'line-dasharray': [3, 2] },
-      })
-    }
     if (!instance.getSource('areas')) {
       instance.addSource('areas', { type: 'geojson', data: areaData(data, state) })
       instance.addLayer({
