@@ -24,7 +24,7 @@ lint:
     - markdownlint@0.50.1
     - osv-scanner@2.7.1
     # .prettierrc loads the Astro plugin; trunk's sandbox needs it too.
-    - prettier@3.10.1:
+    - prettier@3.10.2:
         packages:
           - prettier-plugin-astro@1.1.2
     - trufflehog@3.100.1
