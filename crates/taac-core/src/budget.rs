@@ -9,7 +9,7 @@ use rust_decimal::{Decimal, RoundingStrategy};
 use serde::Serialize;
 
 use crate::loader::Trip;
-use crate::model::{BookingStatus, Cost, Item, Split};
+use crate::model::{BookingStatus, Cost, Item, PaidWith, Split};
 
 /// The line id of the trip's `index`th spending budget.
 #[must_use]
@@ -472,6 +472,7 @@ pub fn compute(trip: &Trip) -> Budget {
                 charged: None,
                 due: None,
                 paid_by: None,
+                paid_with: PaidWith::Card,
                 who: None,
                 split: Split::Equal,
                 label: None,

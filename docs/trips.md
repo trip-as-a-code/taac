@@ -170,6 +170,7 @@ A cost is split equally between the plan's people unless `split` says otherwise 
 `{ exact: … }`). Without `paidBy` it isn't paid yet; `paidBy: each` means everyone paid their own part. A few more:
 
 - `charged: { amount: 152.4, currency: EUR }`: what actually left the payer's account, when they paid in another currency.
+- `paidWith: cash`: paid in cash, so there's no `charged`; it counts at today's rate.
 - `owedBy: Sam`: one person pays the payer back for everyone's share, say for their partner too.
 - `due: 2027-05-10`: booked at this price but charged later; until `charged` is added, it reminds whoever pays.
 - `settled: false`: someone still owes the payer, even though it's paid.

@@ -171,6 +171,8 @@ export interface Cost {
   who: string[]
   label?: string
   estimate: boolean
+  /** Paid in cash: nothing was charged, it converts at today's rate. */
+  cash: boolean
   /** Charged later, on this date: until then the converted amount is an estimate. */
   due?: ISODate
   /** Nobody has paid yet: an estimate or a price to pay later. */

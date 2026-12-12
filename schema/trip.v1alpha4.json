@@ -1020,6 +1020,10 @@
             }
           ]
         },
+        "paidWith": {
+          "description": "`cash`: paid in notes and coins, so no account was charged and\n`charged` isn't needed; it counts at today's rate.",
+          "$ref": "#/$defs/PaidWith"
+        },
         "who": {
           "description": "Who the cost is for; defaults to the item's participants.",
           "type": [
@@ -1093,6 +1097,22 @@
           "items": {
             "type": "string"
           }
+        }
+      ]
+    },
+    "PaidWith": {
+      "description": "What a cost was paid with.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "cash"
+          ]
+        },
+        {
+          "description": "A card or another account, which charges in its own currency (`charged`).",
+          "type": "string",
+          "const": "card"
         }
       ]
     },

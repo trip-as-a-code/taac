@@ -384,6 +384,7 @@ const offsetLabel =
                   : c.each
                     ? t('item.paidByEach')
                     : t('item.paidBy', { name: names(c.paidBy) })}
+                {c.cash && ` ${t('item.cash')}`}
               </span>
               {c.who.join() !== item.members.join() && (
                 <span class="secondary">· {t('item.for', { names: names(c.who) })}</span>

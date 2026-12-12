@@ -14,8 +14,8 @@ use crate::generators;
 use crate::loader::{Site, Trip};
 use crate::model::{
     Booking, BookingStatus, Cost, Cover, DayPart, Group, IdeaDuration, ItemKind, Lottery, Member,
-    Opens, Place, Priority, Secret, SecretAttachment, SecretProvider, Source, SourceRepo, Text,
-    Transport, Vehicle,
+    Opens, PaidWith, Place, Priority, Secret, SecretAttachment, SecretProvider, Source, SourceRepo,
+    Text, Transport, Vehicle,
 };
 
 #[derive(Debug, Serialize)]
@@ -394,6 +394,8 @@ pub struct CostExport {
     pub unpaid: bool,
     /// Paid by `each`.
     pub each: bool,
+    /// Paid in cash: no `charged`, it counts at today's rate.
+    pub cash: bool,
     /// Member ids the cost is for.
     pub who: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1212,6 +1214,7 @@ fn cost_exports(trip: &Trip, costs: &[Cost], participants: &[&str]) -> Vec<CostE
                 .collect(),
             unpaid: !c.is_paid(),
             each: c.is_each(),
+            cash: c.paid_with == PaidWith::Cash,
             who: c
                 .who
                 .as_deref()

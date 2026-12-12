@@ -314,6 +314,7 @@ export const ru: Messages = {
   'item.reference': 'Подтверждение сохранено',
   'item.contact': 'Контакт',
   'item.paidBy': 'Платит {name}',
+  'item.cash': 'наличными',
   'item.onMap': 'На карте',
   'item.due': 'оплата {date}',
   'item.dueConfirm': 'списание {date}: подтвердите сумму',

@@ -297,6 +297,7 @@ export const en = {
   'item.reference': 'Confirmation on file',
   'item.contact': 'Contact',
   'item.paidBy': 'Paid by {name}',
+  'item.cash': 'in cash',
   'item.onMap': 'On the map',
   'item.due': 'charged {date}',
   'item.dueConfirm': 'charged {date}? confirm the amount',

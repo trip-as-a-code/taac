@@ -9,7 +9,7 @@ use rust_decimal::Decimal;
 use crate::datetime::{OffsetDateTime, format_offset};
 use crate::diagnostics::Diagnostic;
 use crate::loader::{EVERYONE, Site, Trip, within};
-use crate::model::{BookingStatus, Item, ItemKind, Opens, PlaceRef, Split};
+use crate::model::{BookingStatus, Item, ItemKind, Opens, PaidWith, PlaceRef, Split};
 
 pub fn validate_site(site: &Site) -> Vec<Diagnostic> {
     let mut out = Vec::new();
@@ -1436,6 +1436,7 @@ impl Validator<'_> {
             // Until then the site converts at today's rate: worth a warning, not a failed build.
             if booked
                 && cost.is_paid()
+                && cost.paid_with == PaidWith::Card
                 && !cost.estimate
                 && cost.due.is_none()
                 && cost.charged.is_none()
@@ -1876,6 +1877,17 @@ itinerary:
         costs: [{ amount: 1000, currency: JPY, paidBy: a }] }",
         );
         assert!(d.is_empty(), "{d:?}");
+    }
+
+    #[test]
+    fn cash_needs_no_charged_amount() {
+        let d = check(
+            "  - { kind: activity, title: x, start: 2027-01-01T10:00:00+09:00, end: 2027-01-01T11:00:00+09:00, who: [duo],
+        booking: { status: booked, reference: { secret: X } },
+        costs: [{ amount: 2000, currency: JPY, paidBy: a, paidWith: cash }, { amount: 7000, currency: JPY, paidBy: a }] }",
+        );
+        let charged: Vec<_> = d.iter().filter(|x| x.code == "cost.charged").collect();
+        assert_eq!(charged.len(), 1, "{d:?}");
     }
 
     #[test]
