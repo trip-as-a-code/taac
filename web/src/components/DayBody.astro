@@ -11,7 +11,7 @@ import Whereabouts from '@/components/Whereabouts.astro'
 import type { I18n } from '@/i18n'
 import { photosOnce } from '@/lib/photos'
 import { isTransport, spans } from '@/lib/presence'
-import { baseById, itemById, partyEmoji, partyLabel } from '@/lib/trip'
+import { baseById, itemById, markdown, partyEmoji, partyLabel, people } from '@/lib/trip'
 
 interface Props {
   trip: TripExport
@@ -29,6 +29,7 @@ const { t } = i18n
 const items = itemById(trip)
 const bases = baseById(trip)
 const plans = day.items.map((id) => items.get(id)!)
+const notes = day.notes.map((id) => items.get(id)!)
 const within = (inner: string[], outer: string[]) => inner.every((m) => outer.includes(m))
 const same = (a: string[], b: string[]) => a.length === b.length && within(a, b)
 const rank = (party: string) => {
@@ -115,6 +116,22 @@ const arrival = (i: (typeof arrivals)[number]) => {
 }
 ---
 
+{/* Notes for the day before anything happens in it. */}
+{notes.map((note) => (
+  <aside id={`item-${note.id}`} class="day-note" data-presence data-people={people(note.members)}>
+    <Icon name="note" size={16} />
+    <div class="day-note-text">
+      <strong>{note.title}</strong>
+      {note.notes && <div class="prose" lang={trip.locale} set:html={markdown(note.notes)} />}
+    </div>
+    {/* Whose note it is, unless it's everyone's. */}
+    {note.members.length < trip.members.length && (
+      <span class="arrival-who">
+        <Avatars members={whoIn(note.members)} size={18} />
+      </span>
+    )}
+  </aside>
+))}
 {/* What concerns more than one group (or everyone) comes first. */}
 <Blockers trip={trip} i18n={i18n} date={day.date} blockers={groups.length ? shared(day.blockers) : day.blockers} />
 {shared(arrivals).map((a) => (
@@ -331,6 +348,37 @@ const arrival = (i: (typeof arrivals)[number]) => {
   }
 
   .arrival[hidden] {
+    display: none;
+  }
+
+  .day-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0 0 var(--space-3);
+    padding: var(--space-3);
+    border-radius: var(--radius);
+    color: var(--label);
+    background: var(--fill);
+  }
+
+  .day-note > :global(svg) {
+    flex: none;
+    margin-top: 2px;
+    color: var(--label-secondary);
+  }
+
+  .day-note-text {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  .day-note-text .prose :global(p) {
+    margin: 0;
+  }
+
+  .day-note[hidden] {
     display: none;
   }
 

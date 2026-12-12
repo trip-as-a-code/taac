@@ -630,6 +630,8 @@ impl Item {
                 u32::from(t.hour().cast_unsigned()) * 60 + u32::from(t.minute().cast_unsigned())
             }
             (None, Some(part)) => part.minute(),
+            // A day's notes come before its plans.
+            (None, None) if self.kind == ItemKind::Note => 0,
             (None, None) => 12 * 60,
         };
         (self.day(), minute)
@@ -656,6 +658,10 @@ pub enum ItemKind {
     Lodging,
     Activity,
     Meal,
+    /// Anything else done at a time and place: an errand, a stop at an ATM.
+    Other,
+    /// A note for the whole day, shown above its plans: a `date`, no time,
+    /// places or costs.
     Note,
     /// Time left to decide on the spot, somewhere (`places`) or anywhere: its
     /// ideas nearby are suggested in it. Never booked or paid for.
@@ -675,6 +681,7 @@ impl ItemKind {
             Self::Lodging => "lodging",
             Self::Activity => "activity",
             Self::Meal => "meal",
+            Self::Other => "other",
             Self::Note => "note",
             Self::Free => "free",
         }

@@ -260,6 +260,7 @@ export const en = {
   'kind.lodging': 'Stay',
   'kind.activity': 'Activity',
   'kind.meal': 'Meal',
+  'kind.other': 'Other',
   'kind.note': 'Note',
   'kind.free': 'Free time',
   'free.moreIdeas': '{n} more ideas around',

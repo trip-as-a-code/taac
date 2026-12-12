@@ -39,6 +39,7 @@ pub fn item_kind_to_route_mode(kind: ItemKind) -> Option<RouteMode> {
         | ItemKind::Lodging
         | ItemKind::Activity
         | ItemKind::Meal
+        | ItemKind::Other
         | ItemKind::Note
         | ItemKind::Free => None,
     }

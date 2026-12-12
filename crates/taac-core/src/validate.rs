@@ -412,6 +412,33 @@ impl Validator<'_> {
                 }
                 _ => {}
             }
+            if item.kind == ItemKind::Note {
+                let extra = [
+                    (item.start.is_some(), "start"),
+                    (item.part.is_some(), "part"),
+                    (!item.places.is_empty(), "places"),
+                    (item.transport.is_some(), "transport"),
+                    (item.booking.is_some(), "booking"),
+                    (!item.bookings.is_empty(), "bookings"),
+                    (!item.costs.is_empty(), "costs"),
+                ];
+                let extra: Vec<String> = extra
+                    .into_iter()
+                    .filter(|(set, _)| *set)
+                    .map(|(_, field)| format!("`{field}`"))
+                    .collect();
+                if !extra.is_empty() {
+                    self.error(
+                        "item.note",
+                        id,
+                        format!(
+                            "a note is for the whole day and takes only a `date`, not {}; something done at a time or place is `kind: other`",
+                            extra.join(", ")
+                        ),
+                    );
+                    self.detail(&[("fields", extra.join(", "))], None);
+                }
+            }
             if item.part.is_some() && item.start.is_some() {
                 self.error("item.when", id, "`part` is for `date`-only items".into());
             }
@@ -957,7 +984,7 @@ impl Validator<'_> {
                     .reference
                     .as_ref()
                     .is_some_and(|r| referenced.contains(&r.secret));
-                if part.costs.is_empty() && !shared && item.kind != ItemKind::Note {
+                if part.costs.is_empty() && !shared {
                     self.warn(
                         "booking.cost",
                         id,
@@ -1526,7 +1553,7 @@ impl Validator<'_> {
             let Some((start, end)) = item.span() else {
                 continue;
             };
-            if item.kind == ItemKind::Note || item.end.is_none() {
+            if item.end.is_none() {
                 continue;
             }
             for member in trip.participants(item) {
@@ -1877,6 +1904,18 @@ itinerary:
         costs: [{ amount: 1000, currency: JPY, paidBy: a }] }",
         );
         assert!(d.is_empty(), "{d:?}");
+    }
+
+    #[test]
+    fn a_note_is_for_the_whole_day() {
+        let d = check(
+            "  - { kind: note, title: Closed on Mondays, date: 2027-01-04, who: [duo] }
+  - { kind: note, title: ATM, start: 2027-01-04T09:00:00+09:00, places: [flat], who: [a] }
+  - { kind: other, title: ATM, start: 2027-01-05T09:00:00+09:00, end: 2027-01-05T09:05:00+09:00, places: [flat], who: [a] }",
+        );
+        let notes: Vec<_> = d.iter().filter(|x| x.code == "item.note").collect();
+        assert_eq!(notes.len(), 1, "{d:?}");
+        assert!(notes[0].message.contains("`start`, `places`"), "{d:?}");
     }
 
     #[test]

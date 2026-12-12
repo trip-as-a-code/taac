@@ -494,8 +494,10 @@ pub struct PassShareExport {
 #[serde(rename_all = "camelCase")]
 pub struct DayExport {
     pub date: Date,
-    /// Items starting this day, in order.
+    /// Plans starting this day, in order.
     pub items: Vec<String>,
+    /// The day's notes (`kind: note`), in order.
+    pub notes: Vec<String>,
     /// Who sleeps where tonight.
     pub stays: Vec<Presence>,
     /// Which base each person is in tonight.
@@ -1265,7 +1267,13 @@ fn days(
             items: trip
                 .itinerary
                 .iter()
-                .filter(|i| i.day() == date)
+                .filter(|i| i.day() == date && i.kind != ItemKind::Note)
+                .map(|i| i.id.clone())
+                .collect(),
+            notes: trip
+                .itinerary
+                .iter()
+                .filter(|i| i.day() == date && i.kind == ItemKind::Note)
                 .map(|i| i.id.clone())
                 .collect(),
             stays: trip

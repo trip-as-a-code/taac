@@ -106,7 +106,7 @@ const span = (from: string, to: string) =>
     <FilterBar
       i18n={i18n}
       trip={trip}
-      facts={trip.items.map((item) => itemFacts(trip, item))}
+      facts={trip.items.filter((item) => item.kind !== 'note').map((item) => itemFacts(trip, item))}
       facets={['focus', 'issue', 'when', 'conflict', 'status', 'due', 'kind', 'cost', 'payer', 'place', 'tag']}
       placeholder={t('filter.searchPlans')}
     />
