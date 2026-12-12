@@ -101,6 +101,45 @@ const shared = <T extends { members: string[] }>(list: T[]) => list.filter((x) =
 const label = (party: string) =>
   `${partyEmoji(trip, party) ?? ''} ${partyLabel(trip, party, t('lens.everyone'), t('party.and'))}`.trim()
 const whoIn = (ids: string[]) => trip.members.filter((m) => ids.includes(m.id))
+// Each plan's photo once in the day, in the order it's read.
+const photos = new Map(photosOnce(trip, plans))
+// The day as it's lived: runs of plans together, and runs where groups go
+// their own ways, each group a column beside the others. A group without a
+// plan of its own joins the first run apart (or one at the end), to say what
+// it's up to meanwhile.
+type Plan = (typeof plans)[number]
+type Segment =
+  { plans: Plan[]; columns?: undefined } | { columns: { group: Group; plans: Plan[] }[]; plans?: undefined }
+const segments: Segment[] = []
+for (const plan of plans) {
+  const g = groupOf(plan.members)
+  const last = segments.at(-1)
+  if (!g) {
+    if (last?.plans) last.plans.push(plan)
+    else segments.push({ plans: [plan] })
+    continue
+  }
+  const apart =
+    last?.columns ?? (segments[segments.push({ columns: [] }) - 1]!.columns as { group: Group; plans: Plan[] }[])
+  const column = apart.find((c) => c.group === g)
+  if (column) column.plans.push(plan)
+  else apart.push({ group: g, plans: [plan] })
+}
+const idle = groups.filter((g) => !segments.some((s) => s.columns?.some((c) => c.group === g)))
+if (idle.length) {
+  const apart = segments.find((s) => s.columns)?.columns
+  if (apart) apart.push(...idle.map((group) => ({ group, plans: [] })))
+  else segments.push({ columns: idle.map((group) => ({ group, plans: [] })) })
+}
+for (const s of segments) s.columns?.sort((a, b) => rank(a.group.party) - rank(b.group.party))
+const firstSeen = new Map<Group, number>()
+const lastSeen = new Map<Group, number>()
+segments.forEach((s, i) =>
+  s.columns?.forEach(({ group }) => {
+    if (!firstSeen.has(group)) firstSeen.set(group, i)
+    lastSeen.set(group, i)
+  }),
+)
 const parts = trip.basesDerived ? [] : day.bases
 // Whatever ran past midnight ends today (stays aside: their beds show nightly):
 // a journey arrives (home, when that ends someone's trip), anything else ends.
@@ -145,111 +184,118 @@ const arrival = (i: (typeof arrivals)[number]) => {
   </a>
 ))}
 {!baseSplit && <Whereabouts trip={trip} i18n={i18n} date={day.date} span={span} bases={day.bases} stays={day.stays} />}
-{shared(plans).length > 0 && (
-  <div class="card list">
-    {photosOnce(trip, shared(plans)).map(([item, photo]) => (
-      <div class="row-wrap">
-        {/* For exactly who is here (the rest have gone home): no need to say whose. */}
-        <ItemRow
-          trip={trip}
-          item={item}
-          i18n={i18n}
-          homeOffset={homeOffset}
-          grouped={item.party !== 'everyone' && present.length > 0 && same(item.members, present)}
-          photo={photo}
-        />
-      </div>
-    ))}
+{/* The day in time order: together, then each group on its own while they're apart, then together again. */}
+{segments.length > 0 && (
+  <div class="timeline">
+    {segments.map((segment, index) =>
+      segment.columns ? (
+        <div class="groups">
+          {segment.columns.map(({ group: g, plans: own }) => {
+            const first = firstSeen.get(g) === index
+            const last = lastSeen.get(g) === index
+            return (
+              <section class="group" data-group aria-label={label(g.party)}>
+                {first && g.base ? (
+                  <Whereabouts
+                    trip={trip}
+                    i18n={i18n}
+                    date={day.date}
+                    span={span}
+                    bases={[g.base]}
+                    stays={day.stays.filter((s) => within(s.members, g.members))}
+                    named
+                  />
+                ) : (
+                  <header class="group-head subhead" data-presence data-people={g.members.join(' ')}>
+                    <span class="ellipsis">{label(g.party)}</span>
+                    <Avatars members={whoIn(g.members)} size={20} />
+                  </header>
+                )}
+                {first && <Blockers trip={trip} i18n={i18n} date={day.date} blockers={mine(day.blockers, g)} />}
+                {first &&
+                  mine(arrivals, g).map((a) => (
+                    <a class="arrival footnote" href={`#item-${a.id}`} data-presence data-people={a.members.join(' ')}>
+                      <Icon name={home(a) ? 'home' : isTransport(a.kind) ? 'arrowRight' : 'clock'} size={14} />
+                      <span class="ellipsis">{arrival(a)}</span>
+                      {/* Whose journey or plan this is: the day may hold others. */}
+                      <span class="arrival-who">
+                        <Avatars members={whoIn(a.members)} size={18} />
+                      </span>
+                    </a>
+                  ))}
+                {own.length > 0 && (
+                  <div class="card list">
+                    {own.map((item) => (
+                      <div class="row-wrap">
+                        <ItemRow
+                          trip={trip}
+                          item={item}
+                          i18n={i18n}
+                          homeOffset={homeOffset}
+                          grouped={same(item.members, g.members)}
+                          photo={photos.get(item)}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {/* What's around, for a group in a place of its own, or with nothing of its own planned. */}
+                {last && (g.base ?? (mine(plans, g).length === 0 ? g.open : undefined)) && (
+                  <OpenDay
+                    trip={trip}
+                    i18n={i18n}
+                    part={(g.base ?? g.open)!}
+                    base={bases.get((g.base ?? g.open)!.id)!}
+                    free={mine(plans, g).length === 0}
+                  />
+                )}
+              </section>
+            )
+          })}
+        </div>
+      ) : (
+        <div class="card list">
+          {segment.plans.map((item) => (
+            <div class="row-wrap">
+              {/* For exactly who is here (the rest have gone home): no need to say whose. */}
+              <ItemRow
+                trip={trip}
+                item={item}
+                i18n={i18n}
+                homeOffset={homeOffset}
+                grouped={item.party !== 'everyone' && present.length > 0 && same(item.members, present)}
+                photo={photos.get(item)}
+              />
+            </div>
+          ))}
+        </div>
+      ),
+    )}
   </div>
 )}
-{shared(proposals).length > 0 && (
+{/* Ideas proposed for the day, and what's around, close it. */}
+{proposals.length > 0 && (
   <div class="proposals" aria-label={t('ideas.proposed')}>
-    {shared(proposals).map((idea) => (
+    {proposals.map((idea) => (
       <IdeaRow trip={trip} idea={idea} i18n={i18n} proposed />
     ))}
   </div>
 )}
 
-{groups.length > 0 ? (
-  <div class="groups">
-    {groups.map((g) => (
-      <section class="group" data-group aria-label={label(g.party)}>
-        {g.base ? (
-          <Whereabouts
-            trip={trip}
-            i18n={i18n}
-            date={day.date}
-            span={span}
-            bases={[g.base]}
-            stays={day.stays.filter((s) => within(s.members, g.members))}
-            named
-          />
-        ) : (
-          <header class="group-head subhead" data-presence data-people={g.members.join(' ')}>
-            <span class="ellipsis">{label(g.party)}</span>
-            <Avatars members={whoIn(g.members)} size={20} />
-          </header>
-        )}
-        <Blockers trip={trip} i18n={i18n} date={day.date} blockers={mine(day.blockers, g)} />
-        {mine(arrivals, g).map((a) => (
-          <a class="arrival footnote" href={`#item-${a.id}`} data-presence data-people={a.members.join(' ')}>
-            <Icon name={home(a) ? 'home' : isTransport(a.kind) ? 'arrowRight' : 'clock'} size={14} />
-            <span class="ellipsis">{arrival(a)}</span>
-            {/* Whose journey or plan this is: the day may hold others. */}
-            <span class="arrival-who">
-              <Avatars members={whoIn(a.members)} size={18} />
-            </span>
-          </a>
-        ))}
-        {mine(plans, g).length > 0 && (
-          <div class="card list">
-            {photosOnce(trip, mine(plans, g)).map(([item, photo]) => (
-              <div class="row-wrap">
-                <ItemRow
-                  trip={trip}
-                  item={item}
-                  i18n={i18n}
-                  homeOffset={homeOffset}
-                  grouped={same(item.members, g.members)}
-                  photo={photo}
-                />
-              </div>
-            ))}
-          </div>
-        )}
-        {mine(proposals, g).length > 0 && (
-          <div class="proposals" aria-label={t('ideas.proposed')}>
-            {mine(proposals, g).map((idea) => (
-              <IdeaRow trip={trip} idea={idea} i18n={i18n} proposed />
-            ))}
-          </div>
-        )}
-        {(g.base ?? g.open) && (
-          <OpenDay
-            trip={trip}
-            i18n={i18n}
-            part={(g.base ?? g.open)!}
-            base={bases.get((g.base ?? g.open)!.id)!}
-            free={mine(plans, g).length === 0}
-          />
-        )}
-      </section>
-    ))}
-  </div>
-) : parts.length > 0 ? (
-  parts.map((p) => (
-    <OpenDay
-      trip={trip}
-      i18n={i18n}
-      part={p}
-      base={bases.get(p.id)!}
-      free={!plans.some((i) => i.members.some((m) => p.members.includes(m)))}
-      split={parts.length > 1}
-    />
-  ))
-) : (
-  plans.length === 0 && arrivals.length === 0 && <p class="free footnote secondary">{t('trip.freeDay')}</p>
-)}
+{baseSplit
+  ? null
+  : parts.length > 0
+    ? parts.map((p) => (
+        <OpenDay
+          trip={trip}
+          i18n={i18n}
+          part={p}
+          base={bases.get(p.id)!}
+          free={!plans.some((i) => i.members.some((m) => p.members.includes(m)))}
+          split={parts.length > 1}
+        />
+      ))
+    : plans.length === 0 && arrivals.length === 0 && <p class="free footnote secondary">{t('trip.freeDay')}</p>}
 
 <style>
   .card.list > .row-wrap + .row-wrap {
@@ -276,9 +322,15 @@ const arrival = (i: (typeof arrivals)[number]) => {
     }
   }
 
-  .card.list + .groups,
-  .proposals + .groups {
-    margin-top: var(--space-4);
+  .timeline {
+    display: grid;
+    gap: var(--space-4);
+  }
+
+  /* Filtered down to nothing: no empty card or row of empty columns. */
+  .timeline > .card.list:not(:has([data-item]:not([hidden]))),
+  .timeline > .groups:not(:has(.group:not([hidden]))) {
+    display: none;
   }
 
   /* Side by side where there's room, one under the other on a phone. */
