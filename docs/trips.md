@@ -73,8 +73,9 @@ itinerary:
 ```
 
 A plan's `kind` is one of `flight`, `train`, `bus`, `ferry`, `transfer`, `walk`, `ride`, `lodging`, `activity`, `meal`,
-`free`, or `other` for anything else done at a time and place, like a stop at an ATM. `who` takes members, groups or `everyone`, and a plan without it is flagged, since it's usually a
-mistake. Plans are timed with `start` and `end`, or with a `date` and an optional `part` of the day.
+`free`, or `other` for anything else done at a time and place, like a stop at an ATM. `who` takes members, groups or
+`everyone`, and a plan without it is flagged, since it's usually a mistake. Plans are timed with `start` and `end`, or
+with a `date` and an optional `part` of the day.
 
 ### Getting Around
 
