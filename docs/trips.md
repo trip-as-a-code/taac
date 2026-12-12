@@ -73,7 +73,7 @@ itinerary:
 ```
 
 A plan's `kind` is one of `flight`, `train`, `bus`, `ferry`, `transfer`, `walk`, `ride`, `lodging`, `activity`, `meal`,
-`note` or `free`. `who` takes members, groups or `everyone`, and a plan without it is flagged, since it's usually a
+`free`, or `other` for anything else done at a time and place, like a stop at an ATM. `who` takes members, groups or `everyone`, and a plan without it is flagged, since it's usually a
 mistake. Plans are timed with `start` and `end`, or with a `date` and an optional `part` of the day.
 
 ### Getting Around
@@ -115,6 +115,19 @@ site, calendars and itineraries show `display`; search finds either. A leg run b
 Time left to decide on the spot. Its title is optional ("Free time" in the trip's language), it's never booked or paid
 for, and the itinerary lists the ideas around it and those proposed within it. Getting to free time somewhere still
 needs a way there; moving on from it doesn't.
+
+### Day Notes
+
+```yaml
+- kind: note
+  title: Museums are closed on Mondays
+  who: [everyone]
+  date: 2027-05-17
+  notes: Markdown, like any plan's.
+```
+
+A note is for the whole day and shows above its plans. It takes a `date` and nothing that ties it to a time or place:
+no `start`, `part`, `places` or `costs`.
 
 ## Bookings
 

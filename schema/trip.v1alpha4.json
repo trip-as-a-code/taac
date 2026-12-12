@@ -591,8 +591,7 @@
             "transfer",
             "lodging",
             "activity",
-            "meal",
-            "note"
+            "meal"
           ]
         },
         {
@@ -604,6 +603,16 @@
           "description": "By bicycle or scooter (`transport.vehicle`), own or rented.",
           "type": "string",
           "const": "ride"
+        },
+        {
+          "description": "Anything else done at a time and place: an errand, a stop at an ATM.",
+          "type": "string",
+          "const": "other"
+        },
+        {
+          "description": "A note for the whole day, shown above its plans: a `date`, no time,\nplaces or costs.",
+          "type": "string",
+          "const": "note"
         },
         {
           "description": "Time left to decide on the spot, somewhere (`places`) or anywhere: its\nideas nearby are suggested in it. Never booked or paid for.",

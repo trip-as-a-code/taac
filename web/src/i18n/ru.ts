@@ -277,6 +277,7 @@ export const ru: Messages = {
   'kind.lodging': 'Проживание',
   'kind.activity': 'Активность',
   'kind.meal': 'Еда',
+  'kind.other': 'Другое',
   'kind.note': 'Заметка',
   'kind.free': 'Свободное время',
   'free.moreIdeas': 'Ещё идеи рядом: {n}',

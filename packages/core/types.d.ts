@@ -97,6 +97,7 @@ export type ItemKind =
   | 'lodging'
   | 'activity'
   | 'meal'
+  | 'other'
   | 'note'
   | 'free'
 export type BookingStatus = 'required' | 'booked' | 'notRequired'
@@ -442,7 +443,16 @@ export interface TripExport {
   passes: Pass[]
   /** Alternatives for one need, and the plans that settled them. */
   choices: { id: string; name: string; pick: number; notes?: string; settledBy: string[] }[]
-  days: { date: ISODate; items: string[]; stays: Presence[]; bases: Presence[]; blockers: DayBlocker[] }[]
+  days: {
+    date: ISODate
+    /** Plans starting this day, in order. */
+    items: string[]
+    /** The day's notes (`kind: note`). */
+    notes: string[]
+    stays: Presence[]
+    bases: Presence[]
+    blockers: DayBlocker[]
+  }[]
   budget: Budget
   packing: {
     category: string
