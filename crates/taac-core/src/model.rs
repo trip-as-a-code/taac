@@ -1183,6 +1183,10 @@ pub struct Cost {
     /// owes anybody for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paid_by: Option<PaidBy>,
+    /// `cash`: paid in notes and coins, so no account was charged and
+    /// `charged` isn't needed; it counts at today's rate.
+    #[serde(default, skip_serializing_if = "PaidWith::is_card")]
+    pub paid_with: PaidWith,
     /// Who the cost is for; defaults to the item's participants.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub who: Option<Vec<String>>,
@@ -1382,6 +1386,26 @@ impl PaidBy {
             Self::One(id) => vec![id.clone()],
             Self::Many(ids) => ids.clone(),
         }
+    }
+}
+
+/// What a cost was paid with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PaidWith {
+    /// A card or another account, which charges in its own currency (`charged`).
+    #[default]
+    Card,
+    Cash,
+}
+
+impl PaidWith {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's skip_serializing_if signature"
+    )]
+    fn is_card(&self) -> bool {
+        *self == Self::Card
     }
 }
 
