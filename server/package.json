@@ -14,12 +14,12 @@
   },
   "dependencies": {
     "pg": "8.23.1",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "web-push": "4.0.0",
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "@types/pg": "8.23.1",
     "@types/web-push": "3.6.4",
     "esbuild": "0.28.2"
