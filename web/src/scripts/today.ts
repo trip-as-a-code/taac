@@ -89,7 +89,3 @@ export function todayView(data: TodayData, date: string, people: string[], now?:
     tomorrow,
   }
 }
-
-/** Opens directions in whatever maps app the device prefers for the web link. */
-export const mapsHref = ([lat, lon]: [number, number]) =>
-  `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`

@@ -4,6 +4,7 @@ import type { Item, TripExport } from '@taac/core'
 import Avatars from '@/components/Avatars.astro'
 import Debts from '@/components/Debts.astro'
 import Icon from '@/components/Icon.astro'
+import MapsAppLink from '@/components/MapsAppLink.astro'
 import ThreadButton from '@/components/ThreadButton.astro'
 import Money from '@/components/Money.astro'
 import LotteryEntry from '@/components/LotteryEntry.astro'
@@ -418,6 +419,7 @@ const offsetLabel =
               <span>{t('item.onMap')}</span>
             </a>
           )}
+          <MapsAppLink places={places} i18n={i18n} locale={trip.locale} />
           {/* The line in the trip files that says all this. */}
           {sourceHref(item.source) && (
             <a class="button" href={sourceHref(item.source)} target="_blank" rel="noopener noreferrer">

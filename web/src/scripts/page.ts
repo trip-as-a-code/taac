@@ -12,6 +12,7 @@ import { offerPush } from '@/scripts/push'
 import { me } from '@/scripts/session'
 import { setupShare } from '@/scripts/share'
 import { setupPhotos } from '@/scripts/photo'
+import { setupMapsLinks } from '@/scripts/maps-app'
 import { setupTooltips } from '@/scripts/tooltip'
 import { forgetSecrets, setupSecrets } from '@/scripts/secrets'
 import { accountLanguageTarget } from '@/scripts/language'
@@ -48,6 +49,7 @@ export function setupPage() {
   void followAccountLanguage()
   setupPickers()
   setupPhotos()
+  setupMapsLinks()
   setupTooltips()
   if (!once) {
     once = true

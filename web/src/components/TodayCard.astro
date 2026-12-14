@@ -71,7 +71,6 @@ const strings = {
   freeUntil: t('today.freeUntil'),
   and: t('party.and'),
   done: t('today.done'),
-  map: t('today.map'),
   morning: t('part.morning'),
   afternoon: t('part.afternoon'),
   evening: t('part.evening'),
@@ -92,27 +91,31 @@ const strings = {
       <span class="tile stay">
         <Icon name="lodging" size={16} />
       </span>
-      <a class="text" data-href>
-        <span class="subhead" data-title></span>
-        <span class="footnote secondary" data-sub></span>
-      </a>
-      <a class="button map" data-map target="_blank" rel="noopener noreferrer">
-        <Icon name="map" size={14} />
-        <span>{t('today.map')}</span>
-      </a>
+      <div class="body">
+        <a class="text" data-href>
+          <span class="subhead" data-title></span>
+          <span class="footnote secondary" data-sub></span>
+        </a>
+        <a class="button maps" data-maps-app target="_blank" rel="noopener noreferrer">
+          <Icon name="mapsApp" size={14} />
+          <span>{t('item.openInMaps')}</span>
+        </a>
+      </div>
     </li>
   </template>
   <template data-today-item>
     <li class="row">
       <span class="when tabular" data-when></span>
-      <a class="text" data-href>
-        <span class="subhead" data-title lang={trip.locale}></span>
-        <span class="footnote secondary" data-sub></span>
-      </a>
-      <a class="button map" data-map target="_blank" rel="noopener noreferrer">
-        <Icon name="map" size={14} />
-        <span>{t('today.map')}</span>
-      </a>
+      <div class="body">
+        <a class="text" data-href>
+          <span class="subhead" data-title lang={trip.locale}></span>
+          <span class="footnote secondary" data-sub></span>
+        </a>
+        <a class="button maps" data-maps-app target="_blank" rel="noopener noreferrer">
+          <Icon name="mapsApp" size={14} />
+          <span>{t('item.openInMaps')}</span>
+        </a>
+      </div>
     </li>
   </template>
   <script type="application/json" data-today-data set:html={JSON.stringify(data).replace(/</g, '\\u003c')} />
@@ -122,7 +125,8 @@ const strings = {
 <script>
   import { getLens, onLens } from '@/scripts/lens'
   import { onPage } from '@/scripts/page'
-  import { mapsHref, todayView, tripDate, type TodayData, type TodayItem, type TodayPlace } from '@/scripts/today'
+  import { setupMapsLinks, webMapHref } from '@/scripts/maps-app'
+  import { todayView, tripDate, type TodayData, type TodayItem, type TodayPlace } from '@/scripts/today'
 
   let stop: (() => void) | undefined
 
@@ -166,9 +170,12 @@ const strings = {
       const when = row.querySelector('[data-when]')
       if (when) when.textContent = opts.when ?? ''
       row.toggleAttribute('data-live', Boolean(opts.live))
-      const map = row.querySelector<HTMLAnchorElement>('[data-map]')!
-      if (opts.place) map.href = mapsHref(opts.place.geo)
-      else map.remove()
+      const map = row.querySelector<HTMLAnchorElement>('[data-maps-app]')!
+      if (opts.place) {
+        map.href = webMapHref(opts.place.geo)
+        map.dataset.geo = opts.place.geo.join(',')
+        map.dataset.name = opts.place.name
+      } else map.remove()
       return row
     }
 
@@ -225,6 +232,7 @@ const strings = {
       rows.push(free)
     }
     list.replaceChildren(...rows)
+    setupMapsLinks(root)
 
     const tomorrow = root.querySelector<HTMLElement>('[data-today-tomorrow]')!
     tomorrow.hidden = !view.tomorrow
@@ -280,9 +288,10 @@ const strings = {
     display: none;
   }
 
+  /* The time or icon lines up with the name, above its button. */
   .row {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: var(--space-3);
     padding: var(--space-2) 0;
   }
@@ -306,6 +315,7 @@ const strings = {
 
   .tile {
     flex: none;
+    align-self: flex-start;
     display: grid;
     place-items: center;
     width: 3.2em;
@@ -329,8 +339,16 @@ const strings = {
     overflow-wrap: anywhere;
   }
 
-  .map {
-    flex: none;
+  /* The name, then its way to the map app under it: there's no room beside it. */
+  .body {
+    display: grid;
+    flex: 1;
+    justify-items: start;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .maps {
     gap: 4px;
     min-height: 30px;
     padding-inline: 10px;

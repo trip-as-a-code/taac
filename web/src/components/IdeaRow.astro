@@ -3,6 +3,7 @@ import type { Idea, TripExport } from '@taac/core'
 
 import Avatars from '@/components/Avatars.astro'
 import Icon from '@/components/Icon.astro'
+import MapsAppLink from '@/components/MapsAppLink.astro'
 import ThreadButton from '@/components/ThreadButton.astro'
 import Money from '@/components/Money.astro'
 import LotteryEntry from '@/components/LotteryEntry.astro'
@@ -179,6 +180,7 @@ const hasDetails = Boolean(
               <span>{t('item.onMap')}</span>
             </a>
           )}
+          <MapsAppLink places={places} i18n={i18n} locale={trip.locale} />
           {/* The line in the trip files that says all this. */}
           {sourceHref(idea.source) && (
             <a class="button" href={sourceHref(idea.source)} target="_blank" rel="noopener noreferrer">

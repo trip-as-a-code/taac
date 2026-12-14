@@ -150,7 +150,18 @@ const data = { places, routes, items: itemInfo, areas, days }
             {t('map.places')}
           </button>
         </div>
-        <div class="place-body" data-place-body lang={trip.locale}></div>
+        <div class="place-body" lang={trip.locale}>
+          <div data-place-photo></div>
+          <h3 class="headline" data-place-name></h3>
+          <div class="place-actions">
+            {/* scripts/maps-app.ts points it at the device's own map app. */}
+            <a class="button" data-maps-app target="_blank" rel="noopener noreferrer">
+              <Icon name="mapsApp" size={15} />
+              <span>{t('item.openInMaps')}</span>
+            </a>
+          </div>
+          <div data-place-days></div>
+        </div>
       </section>
       <div class="panel-head">
         <Select
@@ -637,8 +648,15 @@ const data = { places, routes, items: itemInfo, areas, days }
     cursor: zoom-in;
   }
 
-  .place-body :global(h3) {
+  .place-body h3 {
     margin: var(--space-3) 0 0;
+  }
+
+  .place-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
   }
 
   .place-body :global(.plan-day) {
