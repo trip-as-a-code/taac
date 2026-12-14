@@ -920,19 +920,20 @@ const offsetLabel =
     display: none;
   }
 
-  /* Pills stay one line: a long place name ends in an ellipsis. */
-  .links .button {
+  /* Pills stay one line: a long place name ends in an ellipsis. Global, so the
+     map app button from its own component matches. */
+  .links :global(.button) {
     max-width: 100%;
     min-height: 32px;
     font-size: 14px;
     padding-inline: 12px;
   }
 
-  .links .button :global(svg) {
+  .links :global(.button svg) {
     flex: none;
   }
 
-  .links .button span {
+  .links :global(.button span) {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
