@@ -1023,14 +1023,17 @@ export function createHandler(config: Config, manifest: AccessManifest): Handler
 
   const handle = async (request: Request) => {
     const url = new URL(request.url)
+    const started = performance.now()
     const { response, underProtection } = await route(request)
-    return secureResponse(response, {
+    const secured = secureResponse(response, {
       https: secure(request),
       noindex: isProtected(manifest) || config.noindex === true,
       path: url.pathname,
-      siteProtected: isProtected(manifest),
       underProtection,
     })
+    // How long the server took, for a browser's network panel next to the round trip.
+    secured.headers.set('Server-Timing', `app;dur=${(performance.now() - started).toFixed(1)}`)
+    return secured
   }
   return Object.assign(handle, { announceChanges, remind, moveAnchors })
 }
