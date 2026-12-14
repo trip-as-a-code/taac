@@ -654,8 +654,13 @@ const span = (from: string, to: string) =>
     gap: var(--space-8);
   }
 
+  /* A day off screen isn't laid out or painted until it comes near, so a long
+     trip's page opens in about half the time. A link to it still lands right,
+     and once seen it keeps its real height. */
   .day {
     scroll-margin-top: calc(var(--nav-height) + 64px);
+    content-visibility: auto;
+    contain-intrinsic-size: auto 1200px;
   }
 
   /* Days folded into a run: their links land on the run. */
