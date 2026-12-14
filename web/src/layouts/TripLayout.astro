@@ -5,6 +5,7 @@ import Icon, { type IconName } from '@/components/Icon.astro'
 import CurrencyPicker from '@/components/CurrencyPicker.astro'
 import Discussions from '@/components/Discussions.astro'
 import LensMode from '@/components/LensMode.astro'
+import MapsAppDialog from '@/components/MapsAppDialog.astro'
 import PeopleLens from '@/components/PeopleLens.astro'
 import ShareLinks from '@/components/ShareLinks.astro'
 import ThreadButton from '@/components/ThreadButton.astro'
@@ -61,6 +62,7 @@ for (const set of (changes[trip.slug] ?? []).toReversed())
   <VaultControl trip={trip} i18n={i18n} slot="nav" />
   <ShareLinks trip={trip} i18n={i18n} slot="nav" />
   <Discussions trip={trip} i18n={i18n} />
+  <MapsAppDialog i18n={i18n} />
   <CurrencyPicker trip={trip} i18n={i18n} slot="nav" />
   <div class="trip" data-section={section} style={`--hue:${tripHue(trip)}`}>
     {!bare && (

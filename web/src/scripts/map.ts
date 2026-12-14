@@ -8,6 +8,7 @@ import type { GeoJSONSource, LngLatBoundsLike, Map as MapLibre, Marker } from 'm
 import type { Facts } from '@/lib/facts'
 import { matchesFacts, setupFilters, showCount, tripToday, type FilterState } from '@/scripts/filters'
 import { getLens, inLens, setLens, type Lens } from '@/scripts/lens'
+import { setupMapsLinks, webMapHref } from '@/scripts/maps-app'
 import { currentTheme, onTheme } from '@/scripts/theme'
 
 interface MapData {
@@ -200,7 +201,7 @@ export async function setupMap() {
   // of the list, with its plans under their days, the day in focus first.
   const panel = document.querySelector<HTMLElement>('[data-panel]')
   const card = document.querySelector<HTMLElement>('[data-place-card]')
-  const cardBody = card?.querySelector<HTMLElement>('[data-place-body]')
+  const cardBody = card?.querySelector<HTMLElement>('.place-body')
   let opened: string | undefined
   const render = (place: MapData['places'][number]) => {
     const allowed = new Set(visibleItems())
@@ -234,7 +235,15 @@ export async function setupMap() {
     const photo = place.photo
       ? `<img class="place-photo" src="${escape(place.photo)}" alt="" width="360" height="140" data-photo-img data-photo-keep data-photo="${escape(place.photo.replace(/\/wide$/, '/large'))}" data-photo-title="${escape(place.name)}" />`
       : ''
-    cardBody!.innerHTML = `${photo}<h3 class="headline">${escape(place.name)}</h3>${days}`
+    cardBody!.querySelector('[data-place-photo]')!.innerHTML = photo
+    cardBody!.querySelector('[data-place-name]')!.textContent = place.name
+    cardBody!.querySelector('[data-place-days]')!.innerHTML = days
+    const maps = cardBody!.querySelector<HTMLAnchorElement>('[data-maps-app]')!
+    maps.href = webMapHref(place.geo)
+    maps.target = '_blank'
+    maps.dataset.geo = place.geo.join(',')
+    maps.dataset.name = place.name
+    setupMapsLinks(cardBody!)
   }
   const close = () => {
     if (!opened) return
@@ -252,7 +261,7 @@ export async function setupMap() {
     opened = id
     render(place)
     card.hidden = false
-    card.scrollTop = 0
+    cardBody.scrollTop = 0
     panel?.setAttribute('data-place-open', '')
     markers.get(id)?.getElement().setAttribute('data-active', '')
     for (const [key, button] of listButtons) button.setAttribute('aria-current', String(key === id))

@@ -1,0 +1,109 @@
+---
+import type { Place } from '@taac/core'
+
+import Icon from '@/components/Icon.astro'
+import type { I18n } from '@/i18n'
+import { webMapHref } from '@/scripts/maps-app'
+
+interface Props {
+  /** In the order the plan visits them; the last is where it ends. */
+  places: Place[]
+  i18n: I18n
+  /** The trip's language, for the places' names. */
+  locale?: string
+}
+
+const { places, i18n, locale } = Astro.props
+const { t } = i18n
+// Where a plan ends is where you're headed: first, then the rest in order.
+const listed = places.length > 1 ? [places.at(-1)!, ...places.slice(0, -1)] : places
+const attrs = (p: Place) => ({
+  href: webMapHref(p.geo),
+  target: '_blank',
+  rel: 'noopener noreferrer',
+  'data-maps-app': '',
+  'data-geo': `${p.geo[0]},${p.geo[1]}`,
+  'data-name': p.name,
+})
+---
+
+{/* scripts/maps-app.ts points these at the device's own map app. */}
+{
+  listed.length === 1 ? (
+    <a class="button" {...attrs(listed[0])}>
+      <Icon name="mapsApp" size={15} />
+      <span>{t('item.openInMaps')}</span>
+    </a>
+  ) : (
+    listed.length > 1 && (
+      <details class="maps-menu">
+        <summary class="button">
+          <Icon name="mapsApp" size={15} />
+          <span>{t('item.openInMaps')}</span>
+          <Icon name="chevronDown" size={13} class="chevron" />
+        </summary>
+        <ul class="list" lang={locale}>
+          {listed.map((p) => (
+            <li>
+              <a {...attrs(p)}>
+                <Icon name="pin" size={15} />
+                <span>{p.name}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </details>
+    )
+  )
+}
+
+<style>
+  /* Open, the menu takes the row's full width and its places go under the buttons. */
+  .maps-menu[open] {
+    flex-basis: 100%;
+  }
+
+  summary {
+    list-style: none;
+    cursor: pointer;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .chevron {
+    transition: transform var(--duration) var(--ease);
+  }
+
+  .maps-menu[open] .chevron {
+    transform: rotate(180deg);
+  }
+
+  /* The places open under the buttons, in the page, never over it. */
+  .list {
+    margin-top: var(--space-2);
+    border-radius: 12px;
+    background: var(--fill);
+    overflow: hidden;
+  }
+
+  .list a {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    padding: 8px 12px;
+    color: var(--label);
+    text-decoration: none;
+  }
+
+  .list a:hover {
+    background: var(--fill-strong);
+  }
+
+  .list :global(svg) {
+    flex: none;
+    color: var(--label-secondary);
+  }
+</style>
