@@ -1,0 +1,30 @@
+---
+import { iconId, iconPaths, type IconName } from '@/lib/icons'
+---
+
+{/* Every icon's shapes and stroke, once per page, for Icon to point at. */}
+<svg class="icon-sprite" aria-hidden="true" width="0" height="0">
+  {
+    (Object.keys(iconPaths) as IconName[]).map((name) => (
+      <symbol
+        id={iconId(name)}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        set:html={iconPaths[name]}
+      />
+    ))
+  }
+</svg>
+
+<style>
+  .icon-sprite {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+  }
+</style>

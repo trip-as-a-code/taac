@@ -87,7 +87,7 @@ for (const set of (changes[trip.slug] ?? []).toReversed())
       <div class="container">
         <div class="segmented tab-bar">
           {sections.map((s) => (
-            <a href={s.href} aria-current={s.id === section ? 'page' : undefined}>
+            <a href={s.href} aria-current={s.id === section ? 'page' : undefined} data-trip-tab>
               <Icon name={s.icon} size={16} />
               <span>{t(`nav.${s.id}`)}</span>
             </a>

@@ -19,6 +19,9 @@ export default defineConfig({
   },
   devToolbar: { enabled: false },
   prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
+  // Scoped styles mark elements with a short class rather than a long attribute:
+  // the same specificity, and a long page is much smaller for it.
+  scopedStyleStrategy: 'class',
   integrations: [taac()],
   vite: {
     // MapLibre's worker is an ES module.

@@ -51,6 +51,7 @@ export function setupPage() {
   setupPhotos()
   setupMapsLinks()
   setupTooltips()
+  precacheTabs()
   if (!once) {
     once = true
     onMoney(() => renderMoney())
@@ -152,7 +153,12 @@ async function followAccountLanguage() {
   const root = document.documentElement
   const anyLang = root.hasAttribute('data-any-lang')
   // A page in every language says nothing about the one this account reads.
-  if (session.lang === null) return anyLang ? undefined : void saveLanguage(root.lang)
+  if (session.lang === null) {
+    if (anyLang) return
+    // Saved once: the session this page loaded with now knows it.
+    session.lang = root.lang
+    return void saveLanguage(root.lang)
+  }
   const there = accountLanguageTarget(
     { lang: root.lang, anyLang, href: location.href },
     session.lang,
@@ -167,7 +173,11 @@ function forgetOfflineCopiesOnLogout() {
   // the page could cut that short.
   form?.addEventListener('submit', async (event) => {
     event.preventDefault()
-    await Promise.all([forgetSecrets(), 'caches' in window ? caches.delete('taac-v1') : null]).catch(() => undefined)
+    await Promise.all([
+      forgetSecrets(),
+      'caches' in window ? caches.delete('taac-v1') : null,
+      'caches' in window ? caches.delete(PAGES_CACHE) : null,
+    ]).catch(() => undefined)
     form.submit()
   })
 }
@@ -245,9 +255,27 @@ export function todayUTC(): number {
   return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
 }
 
+/** The service worker's copies of pages for this build (public/sw.js). */
+const PAGES_CACHE = 'taac-pages'
+
 function registerServiceWorker() {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
   navigator.serviceWorker.register('/sw.js').catch(() => undefined)
+  // The worker found a new build while answering from its copies.
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if ((event.data as { type?: string } | null)?.type === 'build')
+      document.querySelector<HTMLElement>('[data-update-toast]')?.removeAttribute('hidden')
+  })
+}
+
+/**
+ * Asks the service worker to keep this trip's other tabs, once this page has
+ * settled, so switching to one doesn't wait on the network.
+ */
+function precacheTabs() {
+  const worker = 'serviceWorker' in navigator ? navigator.serviceWorker.controller : null
+  const urls = [...document.querySelectorAll<HTMLAnchorElement>('a[data-trip-tab]')].map((a) => a.href)
+  if (worker && urls.length) setTimeout(() => worker.postMessage({ type: 'precache', urls }), 2000)
 }
 
 /** Checks for a newer deploy whenever the tab becomes visible again — no polling. */
@@ -255,7 +283,11 @@ function watchForNewBuild() {
   if (!import.meta.env.PROD) return
   const toast = () => document.querySelector<HTMLElement>('[data-update-toast]')
   document.addEventListener('click', (event) => {
-    if ((event.target as Element).closest('[data-update-reload]')) location.reload()
+    if (!(event.target as Element).closest('[data-update-reload]')) return
+    // The kept pages are the old build's: the reload fetches the new one.
+    void ('caches' in window ? caches.delete(PAGES_CACHE) : Promise.resolve())
+      .catch(() => undefined)
+      .then(() => location.reload())
   })
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState !== 'visible') return
