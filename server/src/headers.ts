@@ -19,8 +19,6 @@ export interface HeaderOptions {
   https: boolean
   noindex: boolean
   path: string
-  /** The whole site is behind a password. */
-  siteProtected: boolean
   /** This response was served under some password. */
   underProtection: boolean
 }
@@ -37,9 +35,13 @@ export function secureResponse(response: Response, options: HeaderOptions): Resp
   if (options.https) headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
   if (options.noindex) headers.set('X-Robots-Tag', 'noindex, nofollow')
 
-  // Hashed build assets never change under the same name.
+  // Hashed build assets never change under the same name, and hold the app's
+  // own code, never a trip (the build puts trips in the pages only). Public,
+  // so a CDN in front keeps them near people far from the server.
   if (options.path.startsWith('/_astro/') && response.ok) {
-    headers.set('Cache-Control', `${options.siteProtected ? 'private' : 'public'}, max-age=31536000, immutable`)
+    headers.set('Cache-Control', 'public, max-age=31536000, immutable')
+  } else if (/^\/(favicon\.svg|icons\/)/.test(options.path) && response.ok) {
+    headers.set('Cache-Control', 'public, max-age=86400')
   } else if (
     options.underProtection &&
     (headers.get('Content-Type')?.includes('text/html') || options.path.endsWith('.kdbx'))
