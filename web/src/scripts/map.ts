@@ -3,7 +3,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 
 import type { FeatureCollection } from 'geojson'
-import type { GeoJSONSource, LngLatBoundsLike, Map as MapLibre, Marker, Popup } from 'maplibre-gl'
+import type { GeoJSONSource, LngLatBoundsLike, Map as MapLibre, Marker } from 'maplibre-gl'
 
 import type { Facts } from '@/lib/facts'
 import { matchesFacts, setupFilters, showCount, tripToday, type FilterState } from '@/scripts/filters'
@@ -29,7 +29,8 @@ interface MapData {
       title: string
       kind: string
       date: string | null
-      when: string
+      /** Its time, part of the day, or what kind of idea it is. */
+      time: string
       people: string[]
       facts: Facts
       href: string
@@ -47,6 +48,8 @@ interface MapData {
     to: string
     people: string[]
   }[]
+  /** Each day's name, for the headings a place's plans are listed under. */
+  days: Record<string, string>
 }
 
 const STYLES = {
@@ -73,7 +76,6 @@ export async function setupMap() {
     bounds: bounds(core(data.places.map((p) => p.geo))),
     fitBoundsOptions: { padding: padding() },
     attributionControl: { compact: true },
-    cooperativeGestures: window.matchMedia('(max-width: 760px)').matches,
   })
   map = instance
   instance.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
@@ -190,37 +192,81 @@ export async function setupMap() {
 
   const issuesLabel = container.dataset.issues ?? ''
   const markers = new Map<string, Marker>()
-  let popup: Popup | undefined
   const listButtons = new Map(
     [...document.querySelectorAll<HTMLButtonElement>('[data-place]')].map((b) => [b.dataset.place!, b]),
   )
 
-  const open = (id: string, fly: boolean) => {
-    const place = data.places.find((p) => p.id === id)
-    if (!place) return
+  // The place picked shows in the panel (the bottom sheet on phones) in place
+  // of the list, with its plans under their days, the day in focus first.
+  const panel = document.querySelector<HTMLElement>('[data-panel]')
+  const card = document.querySelector<HTMLElement>('[data-place-card]')
+  const cardBody = card?.querySelector<HTMLElement>('[data-place-body]')
+  let opened: string | undefined
+  const render = (place: MapData['places'][number]) => {
     const allowed = new Set(visibleItems())
-    const list = place.items
-      .filter((i) => allowed.has(i))
-      .map((i) => data.items[i])
-      .map((i) => {
-        const issues = i.issues
-          ? `<a class="popup-issues" href="${i.issuesHref}" title="${escape(issuesLabel)}">⚠︎ ${i.issues}</a>`
-          : ''
-        return `<li><a href="${i.href}"><span>${escape(i.title)}</span><span>${escape(i.when)}</span></a>${issues}</li>`
+    const byDay = new Map<string, string[]>()
+    for (const id of place.items.filter((i) => allowed.has(i))) {
+      const key = data.items[id].date ?? ''
+      byDay.set(key, [...(byDay.get(key) ?? []), id])
+    }
+    const keys = [...byDay.keys()].sort((a, b) => {
+      // Ideas without a day last, the day in focus first, the rest in order.
+      if (!a || !b) return Number(!a) - Number(!b)
+      if (state.day && (a === state.day || b === state.day)) return a === state.day ? -1 : 1
+      return a.localeCompare(b)
+    })
+    const days = keys
+      .map((key) => {
+        const rows = byDay
+          .get(key)!
+          .map((id) => {
+            const i = data.items[id]
+            const issues = i.issues
+              ? `<a class="plan-issues" href="${i.issuesHref}" title="${escape(issuesLabel)}">⚠︎ ${i.issues}</a>`
+              : ''
+            return `<li><a class="plan" href="${i.href}"><span class="plan-time footnote secondary tabular">${escape(i.time)}</span><span class="plan-title subhead">${escape(i.title)}</span></a>${issues}</li>`
+          })
+          .join('')
+        const title = key ? (data.days[key] ?? key) : (container.dataset.ideas ?? '')
+        return `<section class="plan-day"><h4 class="footnote secondary">${escape(title)}</h4><ul class="plans">${rows}</ul></section>`
       })
       .join('')
-    popup?.remove()
     const photo = place.photo
-      ? `<img class="popup-photo" src="${escape(place.photo)}" alt="" width="300" height="120" data-photo-img data-photo-keep data-photo="${escape(place.photo.replace(/\/wide$/, '/large'))}" data-photo-title="${escape(place.name)}" />`
+      ? `<img class="place-photo" src="${escape(place.photo)}" alt="" width="360" height="140" data-photo-img data-photo-keep data-photo="${escape(place.photo.replace(/\/wide$/, '/large'))}" data-photo-title="${escape(place.name)}" />`
       : ''
-    popup = new maplibregl.Popup({ offset: 20, maxWidth: '300px', focusAfterOpen: false })
-      .setLngLat([place.geo[1], place.geo[0]])
-      .setHTML(`<div class="popup">${photo}<h3>${escape(place.name)}</h3><ul>${list}</ul></div>`)
-      .addTo(instance)
-    for (const [key, button] of listButtons) button.setAttribute('aria-current', String(key === id))
-    if (fly)
-      instance.flyTo({ center: [place.geo[1], place.geo[0]], zoom: Math.max(instance.getZoom(), 13), duration: 900 })
+    cardBody!.innerHTML = `${photo}<h3 class="headline">${escape(place.name)}</h3>${days}`
   }
+  const close = () => {
+    if (!opened) return
+    markers.get(opened)?.getElement().removeAttribute('data-active')
+    opened = undefined
+    panel?.removeAttribute('data-place-open')
+    if (card) card.hidden = true
+    for (const button of listButtons.values()) button.setAttribute('aria-current', 'false')
+    cluster()
+  }
+  const open = (id: string, fly: boolean) => {
+    const place = data.places.find((p) => p.id === id)
+    if (!place || !card || !cardBody) return
+    if (opened) markers.get(opened)?.getElement().removeAttribute('data-active')
+    opened = id
+    render(place)
+    card.hidden = false
+    card.scrollTop = 0
+    panel?.setAttribute('data-place-open', '')
+    markers.get(id)?.getElement().setAttribute('data-active', '')
+    for (const [key, button] of listButtons) button.setAttribute('aria-current', String(key === id))
+    cluster()
+    const center: [number, number] = [place.geo[1], place.geo[0]]
+    if (fly) instance.flyTo({ center, zoom: Math.max(instance.getZoom(), 13), padding: padding(), duration: 900 })
+    // A place under the panel or sheet moves out from under it.
+    else if (!inView(instance, center)) instance.easeTo({ center, padding: padding(), duration: 500 })
+  }
+  card?.querySelector('[data-place-back]')?.addEventListener('click', close)
+  instance.on('click', close)
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && opened && !document.querySelector('dialog[open]')) close()
+  })
 
   for (const place of data.places) {
     const element = document.createElement('button')
@@ -249,7 +295,7 @@ export async function setupMap() {
     if (instance.getZoom() >= 15) return
     const candidates = data.places
       .map((place) => ({ place, element: markers.get(place.id)!.getElement() }))
-      .filter(({ place, element }) => !place.stop && !element.hidden)
+      .filter(({ place, element }) => !place.stop && !element.hidden && place.id !== opened)
       .map((c) => ({ ...c, at: instance.project([c.place.geo[1], c.place.geo[0]]) }))
     const taken = new Set<string>()
     for (const c of candidates) {
@@ -336,7 +382,9 @@ export async function setupMap() {
     ;(instance.getSource('routes') as GeoJSONSource | undefined)?.setData(routeData(data, [...focus]))
     ;(instance.getSource('route-arrows') as GeoJSONSource | undefined)?.setData(arrowData(data, [...focus]))
     ;(instance.getSource('areas') as GeoJSONSource | undefined)?.setData(areaData(data, state))
-    popup?.remove()
+    // The place open keeps up with who and what is in view.
+    const place = data.places.find((p) => p.id === opened)
+    if (place) render(place)
     // The trip's own area: a flight home from far away doesn't zoom the map
     // out to the whole world.
     // Framed on the day in focus, else on everything in view.
@@ -363,10 +411,7 @@ export async function setupMap() {
     const target = area.every((g) => view.contains([g[1], g[0]])) ? shown.map((p) => p.geo) : area
     instance.fitBounds(bounds(target), { padding: padding(), maxZoom: 14, duration: 700 })
   })
-  // `#item-<id>` from a plan or idea: its places, framed, the first one
-  // open. The camera moves at once; the popup is reopened after `load`,
-  // whose refresh closes it.
-  let pinned: string | undefined
+  // `#item-<id>` from a plan or idea: its places, framed, the first one open.
   const target = () => {
     const id = decodeURIComponent(location.hash.slice(1)).replace(/^item-/, '')
     const item = data.items[id]
@@ -377,14 +422,10 @@ export async function setupMap() {
     if (at.length > 1)
       instance.fitBounds(bounds(at.map((p) => p.geo)), { padding: padding(), maxZoom: 14, duration: 0 })
     else instance.jumpTo({ center: [at[0].geo[1], at[0].geo[0]], zoom: Math.max(instance.getZoom(), 13) })
-    pinned = at[0].id
-    open(pinned, false)
+    open(at[0].id, false)
   }
   target()
-  instance.once('load', () => {
-    apply(false)
-    if (pinned) open(pinned, false)
-  })
+  instance.once('load', () => apply(false))
   window.addEventListener('hashchange', target)
 }
 
@@ -559,6 +600,14 @@ function distanceKm([lat1, lon1]: [number, number], [lat2, lon2]: [number, numbe
     Math.sin(((lat2 - lat1) * rad) / 2) ** 2 +
     Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lon2 - lon1) * rad) / 2) ** 2
   return 12_742 * Math.asin(Math.sqrt(a))
+}
+
+/** Whether a point is on the part of the map that the panel or sheet leaves clear. */
+function inView(instance: MapLibre, [lon, lat]: [number, number]): boolean {
+  const { x, y } = instance.project([lon, lat])
+  const canvas = instance.getCanvas()
+  const p = padding()
+  return x >= p.left && y >= p.top && x <= canvas.clientWidth - p.right && y <= canvas.clientHeight - p.bottom
 }
 
 function padding() {

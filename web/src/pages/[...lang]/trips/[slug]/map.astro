@@ -41,7 +41,7 @@ const itemInfo = Object.fromEntries([
       title: item.title,
       kind: item.kind,
       date: item.local.date,
-      when: `${date(item.local.date, { day: 'numeric', month: 'short' })} · ${item.local.time ?? t(`part.${item.local.part ?? 'anytime'}`)}`,
+      time: item.local.time ?? t(`part.${item.local.part ?? 'anytime'}`),
       people: item.members,
       facts: itemFacts(trip, item),
       href: path(`/trips/${trip.slug}/itinerary/#item-${item.id}`),
@@ -55,9 +55,7 @@ const itemInfo = Object.fromEntries([
       title: idea.title,
       kind: idea.kind,
       date: idea.local?.date ?? null,
-      when: idea.local
-        ? `${date(idea.local.date, { day: 'numeric', month: 'short' })} · ${t('ideas.proposed')}`
-        : `${idea.priority === 'must' ? '★ ' : ''}${t('nav.ideas')}`,
+      time: idea.local ? t('ideas.proposed') : idea.priority === 'must' ? '★' : '',
       people: idea.members,
       facts: ideaFacts(trip, idea),
       href: path(`/trips/${trip.slug}/ideas/#idea-${idea.id}`),
@@ -118,8 +116,15 @@ const legend = [
       }),
   ),
 ].sort(([a], [b]) => Number(b === 'var(--blue)') - Number(a === 'var(--blue)'))
-const data = { places, routes, items: itemInfo, areas }
 const multiYear = new Set(trip.days.map((d) => d.date.slice(0, 4))).size > 1
+// A place's plans are listed under their days, named as the itinerary does.
+const days = Object.fromEntries(
+  trip.days.map((day) => [
+    day.date,
+    date(day.date, { weekday: 'short', day: 'numeric', month: 'long' }),
+  ]),
+)
+const data = { places, routes, items: itemInfo, areas, days }
 ---
 
 <TripLayout trip={trip} lang={lang} section="map" bare>
@@ -130,12 +135,23 @@ const multiYear = new Set(trip.days.map((d) => d.date.slice(0, 4))).size > 1
       data-issues={t('issues.inList')}
       data-trips={forms('map.trips')}
       data-cluster={forms('map.cluster')}
+      data-ideas={t('nav.ideas')}
       aria-label={t('nav.map')}
     ></div>
     <aside class="panel" data-panel>
       <button class="grabber" type="button" data-sheet-toggle aria-expanded="false" aria-label={t('map.places')}>
         <span aria-hidden="true" />
       </button>
+      {/* The place picked on the map or in the list, in place of the list. */}
+      <section class="place-card" data-place-card hidden>
+        <div class="place-bar">
+          <button class="button button-plain" type="button" data-place-back>
+            <Icon name="chevronLeft" size={15} />
+            {t('map.places')}
+          </button>
+        </div>
+        <div class="place-body" data-place-body lang={trip.locale}></div>
+      </section>
       <div class="panel-head">
         <Select
           data-day-filter
@@ -492,77 +508,6 @@ const multiYear = new Set(trip.days.map((d) => d.date.slice(0, 4))).size > 1
     display: none;
   }
 
-  /* Edge to edge across the popup's top, as a header. */
-  :global(.popup-photo) {
-    display: block;
-    width: calc(100% + 32px);
-    max-width: none;
-    height: 120px;
-    margin: -14px -16px 10px;
-    border-radius: 16px 16px 0 0;
-    object-fit: cover;
-    background: var(--fill);
-    cursor: zoom-in;
-  }
-
-  :global(.maplibregl-popup-close-button) {
-    top: 6px !important;
-    right: 8px !important;
-    font-size: 18px;
-    color: var(--label-tertiary);
-  }
-
-  /* Over a photo: a frosted round button on it, like Photos' and Maps' cards. */
-  :global(.maplibregl-popup-content:has(.popup-photo) .maplibregl-popup-close-button) {
-    z-index: 1;
-    top: 8px !important;
-    right: 8px !important;
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border-radius: 50%;
-    font-size: 17px;
-    line-height: 1;
-    color: #fff;
-    background: rgb(0 0 0 / 0.45);
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
-  }
-
-  :global(.maplibregl-popup-content:has(.popup-photo) .maplibregl-popup-close-button:hover) {
-    background: rgb(0 0 0 / 0.6);
-  }
-
-  :global(.popup h3) {
-    margin: 0 18px 6px 0;
-    font-size: 15px;
-    font-weight: 600;
-  }
-
-  :global(.popup-photo + h3) {
-    margin-right: 0;
-  }
-
-  :global(.popup ul) {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 6px;
-  }
-
-  :global(.popup a) {
-    display: grid;
-    font-size: 13px;
-    color: var(--label);
-  }
-
-  :global(.popup a span:last-child) {
-    color: var(--label-secondary);
-  }
-
   :global(.maplibregl-ctrl-group) {
     border-radius: 12px !important;
     overflow: hidden;
@@ -651,18 +596,96 @@ const multiYear = new Set(trip.days.map((d) => d.date.slice(0, 4))).size > 1
     font-size: 13px;
   }
 
-  :global(.popup li) {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
+  /* A place picked: it takes the list's place in the panel. */
+  .panel[data-place-open] > :not(.grabber, .place-card) {
+    display: none;
   }
 
-  :global(.popup li > a:first-child) {
+  .place-card {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .place-card[hidden] {
+    display: none;
+  }
+
+  .place-bar {
+    flex: none;
+    padding: var(--space-2);
+    border-bottom: 0.5px solid var(--separator);
+  }
+
+  .place-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 var(--space-4) var(--space-4);
+  }
+
+  :global(.place-photo) {
+    display: block;
+    width: calc(100% + 2 * var(--space-4));
+    max-width: none;
+    height: 140px;
+    margin: 0 calc(-1 * var(--space-4));
+    object-fit: cover;
+    background: var(--fill);
+    cursor: zoom-in;
+  }
+
+  .place-body :global(h3) {
+    margin: var(--space-3) 0 0;
+  }
+
+  .place-body :global(.plan-day) {
+    margin-top: var(--space-4);
+  }
+
+  .place-body :global(h4) {
+    margin: 0 0 4px;
+    font-weight: 600;
+  }
+
+  .place-body :global(.plans) {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .place-body :global(.plans li) {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    border-top: 0.5px solid var(--separator);
+  }
+
+  .place-body :global(.plan) {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: 9px 0;
+    color: var(--label);
+    text-decoration: none;
+  }
+
+  .place-body :global(.plan-time) {
+    flex: none;
+    width: 4.5em;
+  }
+
+  .place-body :global(.plan-title) {
     flex: 1;
     min-width: 0;
   }
 
-  :global(.popup .popup-issues) {
+  .place-body :global(.plan-issues) {
     flex: none;
     font-size: 12px;
     font-weight: 600;
