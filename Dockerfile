@@ -32,7 +32,10 @@ COPY server/package.json server/
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 
 FROM deps AS server-deps
-RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund --omit=dev --workspace @taac/server --include-workspace-root=false
+# npm nests a package under server/ when the server needs another version than
+# the web workspace (sharp, for one), so the image takes both folders.
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund --omit=dev --workspace @taac/server --include-workspace-root=false \
+ && mkdir -p server/node_modules
 
 FROM deps AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/* \
@@ -51,6 +54,7 @@ FROM node:${NODE_VERSION}-bookworm-slim AS runtime
 ENV NODE_ENV=production PORT=8080 TAAC_DIST=/srv/site
 WORKDIR /app
 COPY --from=server-deps /taac/node_modules node_modules
+COPY --from=server-deps /taac/server/node_modules server/node_modules
 COPY --from=builder /taac/server/dist server/dist
 COPY server/migrations server/migrations
 COPY --from=builder /srv/site /srv/site
