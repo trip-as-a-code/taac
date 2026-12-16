@@ -5,6 +5,7 @@
 
 import type { Facts } from '@/lib/facts'
 import { fold, issueGroup } from '@/lib/facts'
+import { layOutUpTo } from '@/scripts/deferred-days'
 import { getLens, inLens, onLens, peopleOf, setLens, type Lens } from '@/scripts/lens'
 import { currentHash } from '@/scripts/renames'
 
@@ -326,5 +327,6 @@ export function revealTarget() {
     void el.offsetWidth
     el.classList.add('flash')
   }
+  layOutUpTo(el)
   requestAnimationFrame(() => el.scrollIntoView({ block: card || row ? 'center' : 'start' }))
 }
