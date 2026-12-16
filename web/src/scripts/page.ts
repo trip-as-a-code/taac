@@ -2,6 +2,7 @@
 
 import { setupAvatars } from '@/scripts/avatars'
 import { revealTarget } from '@/scripts/filters'
+import { watchDayLinks } from '@/scripts/deferred-days'
 import { fitAll } from '@/scripts/fit'
 import { onMoney, renderMoney } from '@/scripts/money'
 import { setupPickers } from '@/scripts/picker'
@@ -56,6 +57,7 @@ export function setupPage() {
     once = true
     onMoney(() => renderMoney())
     setupAnchors()
+    watchDayLinks()
     registerServiceWorker()
     watchForNewBuild()
   }

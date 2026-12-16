@@ -331,6 +331,7 @@ const span = (from: string, to: string) =>
 </TripLayout>
 
 <script>
+  import { setupDeferredDays } from '@/scripts/deferred-days'
   import { revealTarget, setupFilters } from '@/scripts/filters'
   import { getLens, onLens } from '@/scripts/lens'
   import { onPage, todayUTC } from '@/scripts/page'
@@ -341,6 +342,7 @@ const span = (from: string, to: string) =>
   let stopFollow: (() => void) | undefined
 
   onPage('itinerary', () => {
+    setupDeferredDays()
     setupSideCalendar()
     // The strip's groups follow the lens: where its people sleep.
     const strip = document.querySelector<HTMLElement>('[data-day-strip]')!
@@ -654,11 +656,14 @@ const span = (from: string, to: string) =>
     gap: var(--space-8);
   }
 
-  /* A day off screen isn't laid out or painted until it comes near, so a long
-     trip's page opens in about half the time. A link to it still lands right,
-     and once seen it keeps its real height. */
   .day {
     scroll-margin-top: calc(var(--nav-height) + 64px);
+  }
+
+  /* A day below the view isn't laid out or painted until it comes near, so a
+     long trip's page opens in about half the time. Days above it always are
+     (scripts/deferred-days.ts), so nothing moves under the reader. */
+  .day:not([data-laid-out]) {
     content-visibility: auto;
     contain-intrinsic-size: auto 1200px;
   }
