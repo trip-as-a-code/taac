@@ -7,7 +7,7 @@ import { me } from '@/scripts/session'
 import { closeOnBackdrop } from '@/scripts/sheet'
 import { entryOf, isOpen, lockAll, restore, unlock, vaultEvents, type SourceInfo } from '@/scripts/vault'
 
-/** What the server holds for you, by trip; fetched again on each page, offline from the service worker's copy. */
+/** What the server holds for you, by trip; fetched again on each page. */
 const held = new Map<string, Record<string, string>>()
 const blobUrls: string[] = []
 

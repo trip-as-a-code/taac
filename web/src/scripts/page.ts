@@ -34,7 +34,7 @@ export function onPage(section: string, setup: () => void) {
 
 export function setupPage() {
   rememberLanguageOnSwitch()
-  forgetOfflineCopiesOnLogout()
+  forgetCopiesOnLogout()
   trackScroll()
   renderRelativeDates()
   showByDate()
@@ -147,7 +147,7 @@ async function saveLanguage(lang: string): Promise<void> {
 /**
  * Signed in, the account's language from the database is the one this page
  * should be in: an account without one takes the language being read now,
- * and a page in another (one kept offline, say) moves to the account's.
+ * and a page in another (one kept from before, say) moves to the account's.
  */
 async function followAccountLanguage() {
   const session = await me()
@@ -169,17 +169,13 @@ async function followAccountLanguage() {
   if (there) location.replace(there + location.search + location.hash)
 }
 
-function forgetOfflineCopiesOnLogout() {
+function forgetCopiesOnLogout() {
   const form = document.querySelector<HTMLFormElement>('form[action="/api/logout"]')
   // Signing out waits for the copies and the vaults to be gone, or leaving
   // the page could cut that short.
   form?.addEventListener('submit', async (event) => {
     event.preventDefault()
-    await Promise.all([
-      forgetSecrets(),
-      'caches' in window ? caches.delete('taac-v1') : null,
-      'caches' in window ? caches.delete(PAGES_CACHE) : null,
-    ]).catch(() => undefined)
+    await Promise.all([forgetSecrets(), 'caches' in window ? caches.delete(PAGES_CACHE) : null]).catch(() => undefined)
     form.submit()
   })
 }
@@ -299,7 +295,7 @@ function watchForNewBuild() {
       const { buildId } = (await response.json()) as { buildId: string }
       if (buildId !== document.documentElement.dataset.build) toast()?.removeAttribute('hidden')
     } catch {
-      // Offline: nothing to compare against.
+      // No answer: nothing to compare against.
     }
   })
 }

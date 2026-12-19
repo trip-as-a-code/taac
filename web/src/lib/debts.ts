@@ -1,15 +1,17 @@
 // Who owes whom, expense by expense. Each cost line says what fraction each
 // member bears and paid; whoever paid less than their part owes the ones who
 // paid more, in proportion. Summed per pair and netted, that is a settlement
-// you can trace back to the expenses behind it.
+// you can trace back to the expenses behind it. An expense without a rate into
+// the display currency stays in its own currency, so a settlement can be a
+// sum of several.
+
+import { add, CENT, isZero, scale, sign, zero, type Sum } from '@/lib/sum'
 
 export interface Debt {
   from: string
   to: string
   amount: number
 }
-
-const CENT = 0.005
 
 /**
  * Debts one expense of `amount` creates. Settled lines (paid = shares) create
@@ -33,38 +35,51 @@ export function lineDebts(
   return owing.flatMap(([from, v]) => owed.map(([to, w]) => ({ from, to, amount: (-v * w) / total })))
 }
 
-export interface PairDebt extends Debt {
-  /** What each expense adds to this debt; negative ones offset it. */
-  lines: { index: number; amount: number }[]
+export interface PairDebt {
+  from: string
+  to: string
+  amount: Sum
+  /** What each expense adds to this debt, in its currency when it had no rate; negative ones offset it. */
+  lines: { index: number; amount: number; currency?: string }[]
 }
 
-/** Every expense's debts, summed and netted per pair of people. */
-export function pairDebts(lines: { index: number; debts: Debt[] }[]): PairDebt[] {
-  const pairs = new Map<string, { a: string; b: string; net: number; lines: Map<number, number> }>()
-  for (const { index, debts } of lines) {
+/**
+ * Every expense's debts, summed and netted per pair of people. A line's
+ * `currency` says its debts are in that currency, for want of a rate into the
+ * display one.
+ */
+export function pairDebts(lines: { index: number; currency?: string; debts: Debt[] }[]): PairDebt[] {
+  const pairs = new Map<
+    string,
+    { a: string; b: string; net: Sum; lines: Map<number, { amount: number; currency?: string }> }
+  >()
+  for (const { index, currency, debts } of lines) {
     for (const d of debts) {
       const [a, b] = d.from < d.to ? [d.from, d.to] : [d.to, d.from]
-      const sign = d.from === a ? 1 : -1
+      const signed = d.from === a ? d.amount : -d.amount
       const key = `${a}\u0000${b}`
-      const pair = pairs.get(key) ?? { a, b, net: 0, lines: new Map() }
-      pair.net += sign * d.amount
-      pair.lines.set(index, (pair.lines.get(index) ?? 0) + sign * d.amount)
+      const pair = pairs.get(key) ?? { a, b, net: zero(), lines: new Map() }
+      add(pair.net, signed, currency)
+      const line = pair.lines.get(index) ?? { amount: 0, currency }
+      line.amount += signed
+      pair.lines.set(index, line)
       pairs.set(key, pair)
     }
   }
   return [...pairs.values()]
-    .filter((p) => Math.abs(p.net) > CENT)
+    .filter((p) => !isZero(p.net))
     .map((p) => {
-      const forward = p.net > 0
+      const forward = sign(p.net) > 0
       return {
         from: forward ? p.a : p.b,
         to: forward ? p.b : p.a,
-        amount: Math.abs(p.net),
+        amount: forward ? p.net : scale(p.net, -1),
         lines: [...p.lines]
-          .map(([index, amount]) => ({ index, amount: forward ? amount : -amount }))
+          .map(([index, l]) => ({ index, ...l, amount: forward ? l.amount : -l.amount }))
           .filter((l) => Math.abs(l.amount) > CENT)
-          .sort((x, y) => y.amount - x.amount),
+          // Converted ones by size, then the ones without a rate.
+          .sort((x, y) => Number(x.currency !== undefined) - Number(y.currency !== undefined) || y.amount - x.amount),
       }
     })
-    .sort((x, y) => y.amount - x.amount)
+    .sort((x, y) => y.amount.amount - x.amount.amount)
 }

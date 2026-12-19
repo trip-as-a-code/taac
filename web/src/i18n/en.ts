@@ -108,7 +108,8 @@ export const en = {
 
   'currency.label': 'Currency',
   'budget.ratesNote': 'Converted at ECB rates of {date}. Booked costs use what was actually charged.',
-  'budget.noRates': 'No exchange rates available — amounts are shown in their own currency.',
+  'budget.noRates': 'No exchange rate for {currencies}: those amounts are shown as paid, not converted.',
+  'budget.unconverted': 'No exchange rate for {currencies}, not converted',
   'budget.inCurrency': 'Money moved in {currency}',
   'packing.whose': '{name}’s list',
   'item.charged': 'charged {amount}',

@@ -408,7 +408,12 @@ const downloads = files.map((d) => ({ ...d, one: d.one || t('trip.exportFor', { 
           ]),
         ],
       })),
-      budget: { base: trip.budget.base, lines: trip.budget.lines, ideas: trip.budget.ideas, choices: trip.budget.choices },
+      budget: {
+        base: trip.budget.base,
+        lines: trip.budget.lines,
+        ideas: trip.budget.ideas,
+        choices: trip.budget.choices,
+      },
     }).replace(/</g, '\\u003c')}
   />
 </TripLayout>
@@ -418,7 +423,7 @@ const downloads = files.map((d) => ({ ...d, one: d.one || t('trip.exportFor', { 
   import { revealTarget, setupFilters } from '@/scripts/filters'
   import { computeBudget, type BudgetData } from '@/scripts/budget'
   import { getLens, inLens, type Lens } from '@/scripts/lens'
-  import { format, onMoney } from '@/scripts/money'
+  import { onMoney, showSum } from '@/scripts/money'
   import { renderRelativeDates, todayUTC } from '@/scripts/page'
 
   interface OverviewData {
@@ -472,7 +477,11 @@ const downloads = files.map((d) => ({ ...d, one: d.one || t('trip.exportFor', { 
       ring.setAttribute('stroke-dasharray', `${c * (bookable.length ? booked / bookable.length : 1)} ${c}`)
     }
     const budget = computeBudget(data.budget, lens, Object.keys(data.names))
-    set('budget', `${budget.estimated ? '≈ ' : ''}${format(budget.planned, undefined, { maximumFractionDigits: 0 })}`)
+    const total = document.querySelector('[data-stat="budget"]')
+    if (total) {
+      showSum(total, budget.planned, { prefix: budget.estimated ? '≈ ' : '', maximumFractionDigits: 0 })
+      total.removeAttribute('aria-busy')
+    }
 
     // Route rows read as "where is this person"; any overlap keeps a row.
     for (const el of document.querySelectorAll<HTMLElement>('[data-route-people]')) {

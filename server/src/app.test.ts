@@ -86,6 +86,8 @@ function github(who: string): typeof fetch {
       photoFetches++
       return new Response(shrine, { headers: { 'Content-Type': 'image/png' } })
     }
+    if (url.startsWith('https://api.frankfurter.dev/v2/rates'))
+      return Response.json([{ date: '2026-12-18', base: 'EUR', quote: 'JPY', rate: 173.5 }])
     if (url.startsWith('https://github.com/alex.png'))
       return new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { 'Content-Type': 'image/jpeg' } })
     return new Response('nope', { status: 404 })
@@ -375,6 +377,12 @@ describe('the rest', () => {
       new Request('https://trips.example/api/avatars/torvalds', { headers: { Cookie: cookies } }),
     )
     expect(stranger.status).toBe(404)
+  })
+
+  it('gives exchange rates to anyone, signed in or not', async () => {
+    const response = await handler()(new Request('https://trips.example/api/fx?base=EUR&quotes=JPY'))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ date: '2026-12-18', base: 'EUR', rates: { JPY: 173.5 } })
   })
 
   it('sets the security headers everywhere', async () => {

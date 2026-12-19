@@ -1,6 +1,6 @@
 // Packing ticks shared by everyone on a trip. Each tick is one person and one
 // item, packed or not, stamped with when it was set; the latest stamp wins, so
-// devices that were offline merge without losing anyone's ticks or unticks.
+// devices ticking at the same time merge without losing anyone's ticks or unticks.
 
 export interface Tick {
   packed: boolean

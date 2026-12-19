@@ -2,42 +2,18 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { exportSite, type Diagnostic, type Rates, type SiteExport } from '@taac/core'
+import { exportSite, type Diagnostic, type SiteExport } from '@taac/core'
 import type { AstroIntegration } from 'astro'
 import type { Plugin, ViteDevServer } from 'vite'
 
+import { handleFx } from '../../../server/src/fx'
 import { photoIndex } from '../lib/photos'
 import { tripChanges } from './history'
 
 const VIRTUAL = 'virtual:taac/site'
 const RESOLVED = '\0' + VIRTUAL
-const RATES = 'virtual:taac/rates'
-const RATES_RESOLVED = '\0' + RATES
 const CHANGES = 'virtual:taac/changes'
 const CHANGES_RESOLVED = '\0' + CHANGES
-
-/**
- * ECB reference rates at build time: the fallback until the page fetches
- * today's through the worker. A build without network still works; prices
- * then show in their own currency.
- */
-async function fetchRates(): Promise<Rates | null> {
-  try {
-    const response = await fetch('https://api.frankfurter.dev/v2/rates?base=EUR&providers=ECB', {
-      signal: AbortSignal.timeout(8000),
-    })
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    const rows = (await response.json()) as { date: string; quote: string; rate: number }[]
-    return {
-      date: rows[0]?.date ?? '',
-      rates: { EUR: 1, ...Object.fromEntries(rows.map((r) => [r.quote, r.rate])) },
-    }
-  } catch (error) {
-    const cause = error instanceof Error ? ((error.cause as Error | undefined)?.message ?? error.message) : error
-    console.warn(`[taac] no exchange rates (${String(cause)}): prices show in their own currency`)
-    return null
-  }
-}
 
 /** The site file to render: `TAAC_SITE`, else the bundled demo. */
 export function sitePath(): string {
@@ -78,7 +54,6 @@ function forPages(site: SiteExport): SiteExport {
 /** The data each page imports, as a virtual module so dev reloads it on change. */
 function dataPlugin(onLoad: (site: SiteExport) => void): Plugin {
   let server: ViteDevServer | undefined
-  let rates: Promise<Rates | null> | undefined
   let changes: ReturnType<typeof tripChanges> | undefined
   let watched = new Set<string>()
   let vaults = new Map<string, string>()
@@ -86,6 +61,15 @@ function dataPlugin(onLoad: (site: SiteExport) => void): Plugin {
     name: 'taac-data',
     configureServer(s) {
       server = s
+      // Exchange rates as the server answers them, so dev converts prices too.
+      s.middlewares.use((req, res, next) => {
+        if (req.url?.split('?')[0] !== '/api/fx') return next()
+        void handleFx(new URL(req.url, 'http://localhost')).then(async (response) => {
+          res.statusCode = response.status
+          response.headers.forEach((value, key) => res.setHeader(key, value))
+          res.end(await response.text())
+        })
+      })
       s.middlewares.use((req, res, next) => {
         const pathname = req.url?.split('?')[0]
         const file = pathname ? vaults.get(pathname) : undefined
@@ -106,19 +90,10 @@ function dataPlugin(onLoad: (site: SiteExport) => void): Plugin {
     },
     resolveId(id) {
       if (id === VIRTUAL) return RESOLVED
-      if (id === RATES) return RATES_RESOLVED
       if (id === CHANGES) return CHANGES_RESOLVED
       return undefined
     },
     async load(id) {
-      if (id === RATES_RESOLVED) {
-        rates ??= fetchRates()
-        const fetched = await rates
-        // A failed fetch is tried again on the next load, not kept for the
-        // dev server's lifetime.
-        if (!fetched) rates = undefined
-        return `export default ${JSON.stringify(fetched)}`
-      }
       if (id === CHANGES_RESOLVED) {
         // Replays git history once per build (and once per dev server).
         changes ??= tripChanges(sitePath(), load().site)

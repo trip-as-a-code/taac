@@ -3,7 +3,7 @@ import type { TripExport } from '@taac/core'
 
 import Select from '@/components/Select.astro'
 import type { I18n } from '@/i18n'
-import { rates } from '@/lib/build'
+import { ECB_CURRENCIES } from '@/scripts/money'
 
 interface Props {
   trip: TripExport
@@ -18,7 +18,7 @@ const own = [
   ...trip.members.map((m) => m.currency),
   ...trip.budget.lines.flatMap((l) => [l.currency, l.charged?.currency]),
 ].filter((c): c is string => Boolean(c))
-const all = [...new Set([...own, ...Object.keys(rates?.rates ?? {})])]
+const all = [...new Set([...own, ...ECB_CURRENCIES])]
 const names = new Intl.DisplayNames(i18n.lang, { type: 'currency' })
 ---
 
@@ -34,7 +34,8 @@ const names = new Intl.DisplayNames(i18n.lang, { type: 'currency' })
     options={all.map((code) => ({ value: code, label: `${code} · ${names.of(code)}`, short: code }))}
   />
 )}
-<script type="application/json" id="taac-rates" set:html={JSON.stringify(rates)} />
+{/* What scripts/money.ts asks today's rates for. */}
+<script type="application/json" id="taac-currencies" set:html={JSON.stringify([...new Set(own)])} />
 <script>
   import { displayCurrency, initMoney, setDisplayCurrency } from '@/scripts/money'
 

@@ -1,10 +1,10 @@
-// Offline and speed. A trip's pages only change when the site is deployed, so
-// they're kept per build and answered from here at once, and a page asks for
-// its trip's other tabs to be fetched ahead. Each kept page answered checks
-// (at most once a minute) for a new build, and one clears them. Hashed assets
-// are cache-first. API calls and other origins pass through, except a trip's
-// secrets, kept for when there's no signal (signing out deletes both caches).
-const CACHE = 'taac-v1'
+// Speed. A trip's pages only change when the site is deployed, so they're kept
+// per build and answered from here at once, and a page asks for its trip's
+// other tabs to be fetched ahead. Each kept page answered checks (at most once
+// a minute) for a new build, and one clears them. Hashed assets are
+// cache-first. Everything else goes to the network as usual (signing out
+// deletes both caches).
+const CACHE = 'taac-v2'
 const PAGES = 'taac-pages'
 /** Where the pages' build is noted: a key only, never a request. */
 const BUILD_KEY = '/_taac/build'
@@ -52,13 +52,7 @@ self.addEventListener('fetch', (event) => {
   const request = event.request
   const url = new URL(request.url)
   if (request.method !== 'GET' || url.origin !== location.origin) return
-  const secrets = /^\/api\/trips\/[^/]+\/secrets$/.test(url.pathname)
-  if (
-    (url.pathname.startsWith('/api/') && !secrets) ||
-    url.pathname === '/build.json' ||
-    url.pathname.startsWith('/login')
-  )
-    return
+  if (url.pathname.startsWith('/api/') || url.pathname === '/build.json' || url.pathname.startsWith('/login')) return
 
   if (url.pathname.startsWith('/_astro/')) {
     event.respondWith(
@@ -74,21 +68,7 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  if (isPage(url)) {
-    event.respondWith(page(event, request, url))
-    return
-  }
-
-  event.respondWith(
-    fetch(request)
-      .then((response) => {
-        // Never cache a redirect to the login page as if it were the content.
-        if (response.ok && !response.redirected)
-          caches.open(CACHE).then((cache) => cache.put(request, response.clone()))
-        return response
-      })
-      .catch(() => caches.match(request).then((cached) => cached ?? Response.error())),
-  )
+  if (isPage(url)) event.respondWith(page(event, request, url))
 })
 
 // A trip's other tabs, asked for by a page once it has loaded (scripts/page.ts).
@@ -113,14 +93,9 @@ async function page(event, request, url) {
     event.waitUntil(checkBuild())
     return cached
   }
-  try {
-    const response = await fetch(request)
-    if (keepable(response)) event.waitUntil(pages.put(pageKey(url), response.clone()))
-    return response
-  } catch {
-    // Offline and never kept here: the copy an older version kept, if any.
-    return (await caches.match(request)) ?? Response.error()
-  }
+  const response = await fetch(request)
+  if (keepable(response)) event.waitUntil(pages.put(pageKey(url), response.clone()))
+  return response
 }
 
 /** Clears the pages when the site has a new build, or this browser lost access. */
@@ -140,7 +115,7 @@ async function checkBuild() {
     if (known !== undefined)
       for (const client of await self.clients.matchAll({ type: 'window' })) client.postMessage({ type: 'build' })
   } catch {
-    // Offline: the kept pages stand.
+    // No answer: the kept pages stand until the next check.
   }
 }
 
@@ -158,7 +133,7 @@ async function precache(urls) {
       await pages.put(pageKey(url), response)
       await precacheAssets(html)
     } catch {
-      // Offline: the rest waits for the next page.
+      // No answer: the rest waits for the next page.
       return
     }
   }

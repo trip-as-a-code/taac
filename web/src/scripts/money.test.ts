@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { priceText } from './money'
+import { priceText, sumText } from './money'
 
 const rates = { date: '2026-10-30', rates: { EUR: 1, JPY: 160, USD: 1.08 } }
 
@@ -21,5 +21,20 @@ describe('priceText', () => {
   it('has nothing to say without a rate', () => {
     expect(priceText({ amount: 10, currency: 'GBP' }, 'EUR', rates, 'en')).toBeNull()
     expect(priceText({ amount: 10, currency: 'JPY' }, 'EUR', null, 'en')).toBeNull()
+  })
+})
+
+describe('sumText', () => {
+  it('reads a sum in one currency as a plain amount', () => {
+    expect(sumText({ amount: 109.9, rest: {} }, 'EUR', 'en')).toBe('€109.90')
+  })
+
+  it('adds what had no rate after it, in its own currency', () => {
+    expect(sumText({ amount: 109.9, rest: { JPY: -360 } }, 'EUR', 'en')).toBe('€109.90 − ¥360')
+    expect(sumText({ amount: 2340.5, rest: { JPY: 12600, USD: 0.001 } }, 'EUR', 'en')).toBe('€2,340.50 + ¥12,600')
+  })
+
+  it('leaves out an empty display part', () => {
+    expect(sumText({ amount: 0, rest: { JPY: 360 } }, 'EUR', 'en')).toBe('¥360')
   })
 })

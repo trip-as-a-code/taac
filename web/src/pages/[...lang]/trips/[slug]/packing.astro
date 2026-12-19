@@ -283,16 +283,14 @@ const whose = (members: string[]) => {
       for (const row of rows)
         if (store.packed(row.dataset.packingRow!, one)) store.set(row.dataset.packingRow!, one, false)
     })
-    // Others tick too: catch up when the page comes back into view or online.
+    // Others tick too: catch up when the page comes back into view.
     const refresh = () => {
       if (document.visibilityState === 'visible') void store.sync()
     }
     document.addEventListener('visibilitychange', refresh)
-    addEventListener('online', refresh)
     const timer = setInterval(refresh, 30_000)
     stop = () => {
       document.removeEventListener('visibilitychange', refresh)
-      removeEventListener('online', refresh)
       clearInterval(timer)
     }
     setupFilters(render)

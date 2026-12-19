@@ -120,7 +120,8 @@ export const ru: Messages = {
 
   'currency.label': 'Валюта',
   'budget.ratesNote': 'Пересчитано по курсам ЕЦБ ({date}). Для забронированного — фактически списанные суммы.',
-  'budget.noRates': 'Курсы недоступны — суммы показаны в исходной валюте.',
+  'budget.noRates': 'Нет курса для {currencies}: эти суммы показаны как оплачены, без пересчёта.',
+  'budget.unconverted': 'Нет курса для {currencies}, не пересчитано',
   'budget.inCurrency': 'Движение денег в {currency}',
   'packing.whose': 'Список: {name}',
   'item.charged': 'списано {amount}',

@@ -124,7 +124,8 @@ const dash = '—'
         class="footnote tertiary rates"
         data-rates-note
         data-template={t('budget.ratesNote')}
-        data-missing={t('budget.noRates')}
+        data-missing={t('budget.noRates', { currencies: '{currencies}' })}
+        data-unconverted={t('budget.unconverted', { currencies: '{currencies}' })}
       />
 
       <section class="section">
@@ -398,7 +399,8 @@ const dash = '—'
   import { computeBudget, type BudgetData } from '@/scripts/budget'
   import { setupFilters } from '@/scripts/filters'
   import { getLens } from '@/scripts/lens'
-  import { displayCurrency, format, onMoney, ratesDate } from '@/scripts/money'
+  import { isZero, plus, scale, sign, unconverted, zero, type Sum } from '@/lib/sum'
+  import { format, onMoney, ratesDate, showSum } from '@/scripts/money'
 
   type Data = BudgetData & { members: string[]; names: Record<string, string>; titles: string[]; links: string[] }
 
@@ -408,39 +410,39 @@ const dash = '—'
     const data = JSON.parse(raw) as Data
     const lens = getLens()
     const result = computeBudget(data, lens, data.members)
-    const show = (amount: number) => format(amount)
-    const set = (selector: string, text: string) => {
-      const el = document.querySelector(selector)
-      if (el) el.textContent = text
+    const hint = document.querySelector<HTMLElement>('[data-rates-note]')?.dataset.unconverted
+    const show = (el: Element | null, sum: Sum, prefix = '', options: Intl.NumberFormatOptions = {}) => {
+      if (el) showSum(el, sum, { prefix, hint, ...options })
     }
+    const whole = { maximumFractionDigits: 0 }
     const approx = result.estimated ? '≈ ' : ''
-    set('[data-total="planned"]', approx + show(result.planned))
-    set('[data-total="committed"]', (result.committedEstimated ? '≈ ' : '') + show(result.committed))
-    set('[data-total="possible"]', '≈ ' + show(result.possible))
-    set('[data-total="reserved"]', (result.reservedEstimated ? '≈ ' : '') + show(result.reserved))
+    show(document.querySelector('[data-total="planned"]'), result.planned, approx)
+    show(document.querySelector('[data-total="committed"]'), result.committed, result.committedEstimated ? '≈ ' : '')
+    show(document.querySelector('[data-total="possible"]'), result.possible, '≈ ')
+    show(document.querySelector('[data-total="reserved"]'), result.reserved, result.reservedEstimated ? '≈ ' : '')
 
     // Each budget set aside: hidden when the people in view have no part in it.
-    const whole = new Intl.NumberFormat(document.documentElement.lang, { style: 'percent' })
+    const percent = new Intl.NumberFormat(document.documentElement.lang, { style: 'percent' })
     for (const card of document.querySelectorAll<HTMLElement>('[data-reserve]')) {
       const members = JSON.parse(card.dataset.people ?? '[]') as string[]
       card.hidden = lens.people.length > 0 && !members.some((m) => lens.people.includes(m))
       const rows = [...card.querySelectorAll<HTMLElement>('[data-reserve-line]')]
-      const amounts = rows.map((row) => result.lines[Number(row.dataset.reserveLine)]?.total ?? 0)
-      const total = amounts.reduce((sum, a) => sum + a, 0)
-      card.querySelector('[data-reserve-total]')!.textContent = format(total, displayCurrency(), {
-        maximumFractionDigits: 0,
-      })
-      card.querySelector('[data-reserve-each]')!.textContent = card.dataset.each
-        ? card.dataset.each.replace(
-            '{amount}',
-            format(total / members.length, displayCurrency(), { maximumFractionDigits: 0 }),
-          )
-        : ''
+      const amounts = rows.map((row) => result.lines[Number(row.dataset.reserveLine)]!.total)
+      const total = amounts.reduce(plus, zero())
+      show(card.querySelector('[data-reserve-total]'), total, '', whole)
+      const each = card.querySelector('[data-reserve-each]')!
+      if (card.dataset.each) {
+        const [before, after = ''] = card.dataset.each.split('{amount}')
+        show(each, scale(total, 1 / members.length), before, whole)
+        each.append(after)
+      } else each.textContent = ''
+      // Shares only when everything converted: parts in other currencies don't compare.
+      const comparable = !unconverted(total).length && total.amount > 0
       rows.forEach((row, i) => {
-        row.querySelector('[data-part-amount]')!.textContent = format(amounts[i]!, displayCurrency(), {
-          maximumFractionDigits: 0,
-        })
-        row.querySelector('[data-part-pct]')!.textContent = total ? ` · ${whole.format(amounts[i]! / total)}` : ''
+        show(row.querySelector('[data-part-amount]'), amounts[i]!, '', whole)
+        row.querySelector('[data-part-pct]')!.textContent = comparable
+          ? ` · ${percent.format(amounts[i]!.amount / total.amount)}`
+          : ''
       })
     }
 
@@ -456,9 +458,10 @@ const dash = '—'
     const note = document.querySelector<HTMLElement>('[data-rates-note]')
     if (note) {
       const date = ratesDate()
-      note.textContent =
-        result.missing || !date
-          ? note.dataset.missing!
+      note.textContent = result.unconverted.length
+        ? note.dataset.missing!.replace('{currencies}', result.unconverted.join(', '))
+        : !date
+          ? ''
           : note.dataset.template!.replace(
               '{date}',
               new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'long', timeZone: 'UTC' }).format(
@@ -470,19 +473,23 @@ const dash = '—'
     for (const card of document.querySelectorAll<HTMLElement>('[data-person]')) {
       const id = card.dataset.person!
       const m = result.members.get(id)!
-      card.hidden = (lens.people.length > 0 && !lens.people.includes(id)) || (m.paid < 0.005 && m.share < 0.005)
-      card.querySelector('[data-person-paid]')!.textContent = approx + show(m.paid)
-      card.querySelector('[data-person-share]')!.textContent = approx + show(m.share)
+      card.hidden = (lens.people.length > 0 && !lens.people.includes(id)) || (isZero(m.paid) && isZero(m.share))
+      show(card.querySelector('[data-person-paid]'), m.paid, approx)
+      show(card.querySelector('[data-person-share]'), m.share, approx)
       // Only debts move the balance: unpaid and settled costs owe nothing.
       const balance = result.settlements.reduce(
-        (sum, s) => sum + (s.to === id ? s.amount : s.from === id ? -s.amount : 0),
-        0,
+        (sum, s) => plus(sum, s.to === id ? s.amount : s.from === id ? scale(s.amount, -1) : zero()),
+        zero(),
       )
-      const tone = Math.abs(balance) < 0.005 ? 'even' : balance > 0 ? 'owed' : 'owes'
+      const tone = isZero(balance) ? 'even' : sign(balance) > 0 ? 'owed' : 'owes'
       card.dataset.tone = tone
       const el = card.querySelector<HTMLElement>('[data-person-balance]')!
-      el.textContent =
-        tone === 'even' ? el.dataset.even! : el.dataset[tone]!.replace('{amount}', approx + show(Math.abs(balance)))
+      if (tone === 'even') el.textContent = el.dataset.even!
+      else {
+        const [before, after = ''] = el.dataset[tone]!.split('{amount}')
+        show(el, tone === 'owes' ? scale(balance, -1) : balance, before + approx)
+        el.append(after)
+      }
     }
 
     const list = document.querySelector<HTMLElement>('[data-settlements]')
@@ -502,7 +509,7 @@ const dash = '—'
         const row = template.content.cloneNode(true) as DocumentFragment
         row.querySelector('[data-from]')!.textContent = data.names[s.from] ?? s.from
         row.querySelector('[data-to]')!.textContent = data.names[s.to] ?? s.to
-        row.querySelector('[data-amount]')!.textContent = approx + show(s.amount)
+        show(row.querySelector('[data-amount]'), s.amount, approx)
         // The expenses behind it: what each adds, and what offsets it.
         const because = row.querySelector('[data-because]')!
         for (const l of s.lines) {
@@ -513,7 +520,7 @@ const dash = '—'
           title.textContent = title.title = data.titles[l.index] ?? ''
           const amount = document.createElement('span')
           amount.className = 'tabular'
-          amount.textContent = `${l.amount < 0 ? '− ' : ''}${approx}${show(Math.abs(l.amount))}`
+          amount.textContent = `${l.amount < 0 ? '− ' : ''}${l.currency ? '' : approx}${format(Math.abs(l.amount), l.currency)}`
           li.toggleAttribute('data-offset', l.amount < 0)
           link.append(title, amount)
           li.append(link)
@@ -523,28 +530,28 @@ const dash = '—'
       }
     }
 
-    const percent = new Intl.NumberFormat(document.documentElement.lang, { style: 'percent' })
+    // The bar and shares compare what converted; parts without a rate only show their sum.
+    const shares = !result.unconverted.length && result.planned.amount > 0
     for (const bar of document.querySelectorAll<HTMLElement>('[data-kind-bar]')) {
-      const amount = result.byKind.get(bar.dataset.kindBar!) ?? 0
+      const amount = result.byKind.get(bar.dataset.kindBar!)?.amount ?? 0
       bar.style.flex = String(amount)
       bar.hidden = amount <= 0
     }
     for (const row of document.querySelectorAll<HTMLElement>('[data-kind]')) {
-      const amount = result.byKind.get(row.dataset.kind!) ?? 0
-      row.hidden = amount <= 0
-      row.querySelector('[data-kind-amount]')!.textContent = format(amount, displayCurrency(), {
-        maximumFractionDigits: 0,
-      })
-      row.querySelector('[data-kind-pct]')!.textContent =
-        ` · ${percent.format(result.planned ? amount / result.planned : 0)}`
+      const amount = result.byKind.get(row.dataset.kind!) ?? zero()
+      row.hidden = isZero(amount)
+      show(row.querySelector('[data-kind-amount]'), amount, '', whole)
+      row.querySelector('[data-kind-pct]')!.textContent = shares
+        ? ` · ${percent.format(amount.amount / result.planned.amount)}`
+        : ''
     }
 
     // With people selected, each expense also shows their part of it.
     for (const row of document.querySelectorAll<HTMLElement>('[data-line]')) {
-      const line = result.lines[Number(row.dataset.line)]
+      const line = result.lines[Number(row.dataset.line)]!
       const el = row.querySelector<HTMLElement>('[data-line-mine]')!
-      el.textContent =
-        line && lens.people.length && line.mine && Math.abs(line.mine - line.total) > 0.005 ? show(line.mine) : ''
+      if (lens.people.length && !isZero(plus(line.mine, scale(line.total, -1)))) show(el, line.mine)
+      else el.textContent = ''
     }
   }
 
