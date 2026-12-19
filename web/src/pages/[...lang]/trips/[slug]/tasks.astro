@@ -284,16 +284,14 @@ const example = [
           store.set(item, button.dataset.doer!, !store.packed(item, button.dataset.doer!)),
         )
     }
-    // Others tick too: catch up when the page comes back into view or online.
+    // Others tick too: catch up when the page comes back into view.
     const refresh = () => {
       if (document.visibilityState === 'visible') void store.sync()
     }
     document.addEventListener('visibilitychange', refresh)
-    addEventListener('online', refresh)
     const timer = setInterval(refresh, 30_000)
     stop = () => {
       document.removeEventListener('visibilitychange', refresh)
-      removeEventListener('online', refresh)
       clearInterval(timer)
     }
     render()

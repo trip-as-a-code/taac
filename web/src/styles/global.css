@@ -1312,3 +1312,15 @@ button.side-cal-day[data-current]::after {
 .side-cal-place:empty {
   display: none;
 }
+
+/* After a sum part of which had no exchange rate (scripts/money.ts showSum). */
+.unconverted-tail {
+  white-space: nowrap;
+}
+
+.icon.unconverted {
+  display: inline-block;
+  flex: none;
+  vertical-align: -2px;
+  color: var(--orange);
+}

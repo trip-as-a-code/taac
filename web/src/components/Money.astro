@@ -2,7 +2,6 @@
 import type { Money as Charged } from '@taac/core'
 
 import { useI18n, type Locale } from '@/i18n'
-import { rates } from '@/lib/build'
 import { priceText } from '@/scripts/money'
 
 interface Props {
@@ -15,14 +14,15 @@ interface Props {
   class?: string
 }
 
-// Server-renders the price in the page's starting display currency at the
-// build's rates; scripts/money.ts re-renders it for the viewer's currency and
-// today's rates.
+// Server-renders the price as paid, or in the page's starting display currency
+// when it's already in it; scripts/money.ts re-renders it for the viewer's
+// currency at today's rates.
 const { amount, currency, charged, lang, display, class: className } = Astro.props
 const source = charged ?? { amount, currency }
 const original = useI18n(lang).money(source.amount, source.currency)
-// What scripts/money.ts shows for the default currency, so it lands unchanged.
-const shown = (display && priceText({ amount, currency, charged }, display, rates, lang)) || original
+// What scripts/money.ts shows for the default currency without rates, so an
+// exact price lands unchanged.
+const shown = (display && priceText({ amount, currency, charged }, display, null, lang)) || original
 ---
 
 <span

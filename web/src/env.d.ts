@@ -5,11 +5,6 @@ declare module 'virtual:taac/site' {
   export default site
 }
 
-declare module 'virtual:taac/rates' {
-  const rates: import('@taac/core').Rates | null
-  export default rates
-}
-
 declare module 'virtual:taac/changes' {
   const changes: Record<string, import('@/lib/changes').ChangeSet[]>
   export default changes

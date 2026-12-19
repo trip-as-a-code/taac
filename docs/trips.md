@@ -190,6 +190,8 @@ A cost is split equally between the plan's people unless `split` says otherwise 
 - `settled: false`: someone still owes the payer, even though it's paid.
 
 The budget page adds it all up per person and works out who owes whom, opening each debt to the expenses behind it.
+Amounts are converted when the page loads; one with no rate into the viewer's currency stays in its own, so a total
+or a debt can read `€109.90 − ¥360`, marked with a warning sign.
 `spending` on the trip sets budgets for buying on the spot (groceries, souvenirs), which count as planned spend.
 
 ## Bases

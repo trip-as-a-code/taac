@@ -76,8 +76,7 @@ sees side by side, like the references of two flights, or for everyone's values 
 
 On the site, the lock in the top bar opens vaults, and so does tapping a secret that's still in one. "Remember on this
 device" keeps the password in the browser, encrypted with a key the browser can't hand out, until Lock or signing out
-forgets it. A vault can keep another vault's password (`taac secret link`), so one password opens both. Values a page
-showed stay there offline, until signing out.
+forgets it. A vault can keep another vault's password (`taac secret link`), so one password opens both.
 
 ## Sharing a Trip
 

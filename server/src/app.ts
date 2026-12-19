@@ -941,6 +941,8 @@ export function createHandler(config: Config, manifest: AccessManifest): Handler
     if (pictureOfPlace) return plain(await photo(request, pictureOfPlace.id, pictureOfPlace.size))
     const pictured = avatarLogin(path)
     if (pictured) return plain(await avatar(request, pictured))
+    // ECB rates are nobody's secret, and a public trip's guests convert prices too.
+    if (path === '/api/fx') return plain(await handleFx(url, config.fetcher))
 
     const { locale, rest } = splitLocale(path, manifest)
     if (rest === '/login') {
@@ -1015,7 +1017,6 @@ export function createHandler(config: Config, manifest: AccessManifest): Handler
     }
 
     const underProtection = isProtected(manifest) && !manifest.trips[tripOf(path, manifest) ?? '']?.public
-    if (path === '/api/fx') return { response: await handleFx(url, config.fetcher), underProtection }
     const slug = packingSlug(path)
     if (slug) return { response: await packing(request, slug), underProtection }
     return { response: await serveStatic(config.dist, request), underProtection }

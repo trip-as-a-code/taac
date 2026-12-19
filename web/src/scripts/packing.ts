@@ -1,7 +1,7 @@
 // Packing ticks, shared by everyone on the trip through the server
 // (`/trips/<slug>/_packing`). Each tick is one person and one item with the
-// time it was set and the GitHub login that set it; the latest wins. This device keeps a copy and a queue, so
-// ticks made offline go up when it is back.
+// time it was set and the GitHub login that set it; the latest wins. A tick shows at once and goes back if the
+// server didn't take it.
 
 export interface Tick {
   packed: boolean
@@ -18,6 +18,8 @@ export type Ticks = Record<string, Tick>
 interface Change extends Omit<Tick, 'by' | 'undid'> {
   item: string
   member: string
+  /** What it replaced, to put back if the server doesn't take it. */
+  was?: Tick
 }
 
 /** Takes what is newer from `from`; whether anything changed. */
@@ -44,45 +46,27 @@ export class PackingStore {
   constructor(
     private readonly slug: string,
     private readonly onChange: () => void,
-  ) {
-    this.load()
-  }
-
-  private get key() {
-    return `taac:packing:${this.slug}`
-  }
-
-  private load() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(this.key) ?? 'null') as { ticks: Ticks; pending: Change[] } | null
-      if (saved) ({ ticks: this.ticks, pending: this.pending } = saved)
-    } catch {
-      // Only a copy: the server has them.
-    }
-  }
-
-  private save() {
-    try {
-      localStorage.setItem(this.key, JSON.stringify({ ticks: this.ticks, pending: this.pending }))
-    } catch {
-      // Same: the server has them.
-    }
-  }
+  ) {}
 
   /** Who this device ticks as, until the server confirms it. */
   login: string | null = null
 
   private record(item: string, member: string, packed: boolean, at: number) {
-    const was = this.ticks[`${item}|${member}`]
+    const key = `${item}|${member}`
+    const was = this.ticks[key]
+    const unsent = this.pending.find((c) => c.item === item && c.member === member)
     // An untick remembers whose tick it took back, as the server does.
     const undid = !packed && was?.packed ? was.by : undefined
-    this.ticks[`${item}|${member}`] = {
+    this.ticks[key] = {
       packed,
       at,
       ...(this.login ? { by: this.login } : {}),
       ...(undid ? { undid } : {}),
     }
-    this.pending = [...this.pending.filter((c) => c.item !== item || c.member !== member), { item, member, packed, at }]
+    this.pending = [
+      ...this.pending.filter((c) => c !== unsent),
+      { item, member, packed, at, was: unsent ? unsent.was : was },
+    ]
   }
 
   packed(item: string, member: string): boolean {
@@ -98,7 +82,6 @@ export class PackingStore {
   set(item: string, member: string, packed: boolean) {
     if (!this.available || !this.writable) return
     this.record(item, member, packed, Date.now())
-    this.save()
     this.onChange()
     void this.sync()
   }
@@ -116,7 +99,9 @@ export class PackingStore {
       const response = await fetch(`/trips/${encodeURIComponent(this.slug)}/_packing`, {
         method: sent.length ? 'POST' : 'GET',
         headers: sent.length ? { 'Content-Type': 'application/json' } : undefined,
-        body: sent.length ? JSON.stringify({ changes: sent }) : undefined,
+        body: sent.length
+          ? JSON.stringify({ changes: sent.map(({ item, member, packed, at }) => ({ item, member, packed, at })) })
+          : undefined,
         credentials: 'same-origin',
       })
       if (response.status === 404) {
@@ -129,19 +114,29 @@ export class PackingStore {
         this.writable = false
         this.pending = []
         this.ticks = {}
-        this.save()
         this.onChange()
         void this.sync()
         return
       }
-      if (!response.ok) return
+      if (!response.ok) return this.undo(sent)
       const { ticks } = (await response.json()) as { ticks: Ticks }
       this.pending = this.pending.filter((c) => !sent.includes(c))
       mergeTicks(this.ticks, ticks)
-      this.save()
       this.onChange()
     } catch {
-      // Offline: the changes wait in `pending` for the next sync.
+      this.undo(sent)
     }
+  }
+
+  /** Puts back what the server didn't take, unless it was changed again since. */
+  private undo(sent: Change[]) {
+    for (const change of sent) {
+      if (!this.pending.includes(change)) continue
+      const key = `${change.item}|${change.member}`
+      if (change.was) this.ticks[key] = change.was
+      else delete this.ticks[key]
+    }
+    this.pending = this.pending.filter((c) => !sent.includes(c))
+    this.onChange()
   }
 }
