@@ -5,15 +5,15 @@ import { deviceOf, mapsAppHref, webMapHref } from './maps-app'
 const geo: [number, number] = [35.71023, 139.81275]
 
 describe('deviceOf', () => {
-  it('tells Android, Apple devices and the rest apart', () => {
+  it('tells Android, iPhone and iPad, Mac and the rest apart', () => {
+    const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.5 Safari'
     expect(deviceOf('Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0 Mobile')).toBe('android')
     expect(deviceOf('Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148')).toBe(
-      'apple',
+      'ios',
     )
-    // iPadOS asks for the desktop site as a Mac.
-    expect(deviceOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.5 Safari')).toBe(
-      'apple',
-    )
+    expect(deviceOf(mac)).toBe('mac')
+    // iPadOS asks for the desktop site as a Mac, with a touch screen.
+    expect(deviceOf(mac, 5)).toBe('ios')
     expect(deviceOf('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36')).toBe('other')
     expect(deviceOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Gecko/20100101 Firefox/133.0')).toBe('other')
   })
@@ -25,8 +25,12 @@ describe('mapsAppHref', () => {
     expect(webMapHref(geo)).toBe('https://www.google.com/maps/search/?api=1&query=35.71023%2C139.81275')
   })
 
-  it('names the place for the built-in app on Apple devices', () => {
-    expect(mapsAppHref('Tokyo Skytree', geo, 'apple')).toBe(
+  it('hands iPhone and iPad the place for the navigation app chosen in Settings', () => {
+    expect(mapsAppHref('Tokyo Skytree', geo, 'ios')).toBe('geo-navigation:///place?coordinate=35.71023,139.81275')
+  })
+
+  it('names the place for the built-in app on a Mac', () => {
+    expect(mapsAppHref('Tokyo Skytree', geo, 'mac')).toBe(
       'https://maps.apple.com/?ll=35.71023,139.81275&q=Tokyo%20Skytree',
     )
   })
