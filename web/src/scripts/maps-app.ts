@@ -1,15 +1,18 @@
 // "Open in map app": a place handed to the device's own map app. Android
-// opens a `geo:` link in the default app (or asks which); Apple devices open
-// their map links in the built-in app; elsewhere, Google Maps on the web.
+// opens a `geo:` link in the default app (or asks which); iPhone and iPad
+// open a `geo-navigation:` link in the navigation app chosen in Settings; a
+// Mac opens its map links in the built-in app; elsewhere, Google Maps on the
+// web.
 
 import { closeOnBackdrop } from '@/scripts/sheet'
 
-export type Device = 'android' | 'apple' | 'other'
+export type Device = 'android' | 'ios' | 'mac' | 'other'
 
-/** iPadOS asks for desktop sites as a Mac, which is also where these links open the app. */
-export function deviceOf(userAgent: string): Device {
+/** iPadOS asks for desktop sites as a Mac, but unlike one it has a touch screen. */
+export function deviceOf(userAgent: string, touchPoints = 0): Device {
   if (/Android/i.test(userAgent)) return 'android'
-  if (/iPhone|iPad|iPod|Macintosh/.test(userAgent)) return 'apple'
+  if (/iPhone|iPad|iPod/.test(userAgent)) return 'ios'
+  if (/Macintosh/.test(userAgent)) return touchPoints > 1 ? 'ios' : 'mac'
   return 'other'
 }
 
@@ -24,7 +27,10 @@ export function webMapHref([lat, lon]: [number, number]): string {
 export function mapsAppHref(name: string, geo: [number, number], device: Device): string {
   const [lat, lon] = geo
   switch (device) {
-    case 'apple':
+    // maps.apple.com always opens Apple Maps, whatever navigation app is chosen.
+    case 'ios':
+      return `geo-navigation:///place?coordinate=${lat},${lon}`
+    case 'mac':
       return `https://maps.apple.com/?ll=${lat},${lon}&q=${encodeURIComponent(name)}`
     case 'android': {
       // The label goes in brackets after the point, so its own are escaped.
@@ -45,7 +51,7 @@ const WAIT_MS = 2000
  * page renders them with the web map, which is what stays without scripts.
  */
 export function setupMapsLinks(root: ParentNode = document) {
-  const device = deviceOf(navigator.userAgent)
+  const device = deviceOf(navigator.userAgent, navigator.maxTouchPoints)
   for (const link of root.querySelectorAll<HTMLAnchorElement>('a[data-maps-app]')) {
     const geo = link.dataset.geo?.split(',').map(Number) as [number, number] | undefined
     if (!geo || geo.length !== 2) continue
