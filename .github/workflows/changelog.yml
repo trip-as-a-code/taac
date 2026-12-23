@@ -27,7 +27,8 @@ jobs:
       !contains(github.event.pull_request.labels.*.name, 'no changelog') &&
       !contains(github.event.pull_request.labels.*.name, 'release') &&
       !contains(github.event.pull_request.labels.*.name, 'trunk') &&
-      github.actor != 'dependabot[bot]'
+      github.actor != 'dependabot[bot]' &&
+      github.head_ref != 'trunk-io/update-trunk'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
